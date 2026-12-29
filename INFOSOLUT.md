@@ -20,6 +20,39 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
     (.deb e .rpm, pacote/serviço/executável `infosolutpeertopeer`, sem captura DRM) em
     `.github/workflows/infosolut-linux.yml` + `res/infosolut/linux/empacotar.sh`.
 
+## Base oficial
+
+**RustDesk 1.5.5** (etiqueta `1.5.5`, commit `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`, 08/12/2026), com
+`libs/hbb_common` em `4aa4ed2`. As nossas mudanças são os commits "Infosolut ..." em cima dessa etiqueta.
+
+### Número da versão
+
+- `Cargo.toml` fica com o número **oficial** (1.5.5). O outro lado da conexão usa esse número para saber o que o
+  programa aceita; um número inventado ali faz os dois lados se entenderem errado.
+- O nosso pacote usa `VERSAO` (`src/infosolut.rs`): último número oficial x 100 + nossa revisão, de 10 a 99.
+  Base 1.5.5: 1.5.510, 1.5.511... Base 1.5.6: 1.5.610. Base 1.6.0: 1.6.10.
+- Só três partes: o Windows Installer ignora a quarta e recusa instalar número menor que o instalado.
+- Até a 1.5.7 o número era só nosso e parecia o oficial: a 1.5.7 usava o código de 01/12/2026, anterior à 1.5.4 oficial.
+
+### Subir a base
+
+Sempre de uma **etiqueta** oficial, nunca de um commit do `master`. Exemplo da 1.5.5 para a 1.5.6:
+
+1. Buscar as etiquetas sem misturá-las às nossas:
+   `git fetch --no-tags https://github.com/rustdesk/rustdesk +refs/tags/1.5.5:refs/upstream/1.5.5 +refs/tags/1.5.6:refs/upstream/1.5.6`
+2. Ler o que mudou: `git log refs/upstream/1.5.5..refs/upstream/1.5.6` e as notas da versão no GitHub.
+3. Ramo novo a partir do nosso e `git rebase --onto refs/upstream/1.5.6 refs/upstream/1.5.5`.
+4. Conflitos esperados: ícones (ficam os nossos), roteiros do GitHub que apagamos (apagar de novo, e apagar os novos
+   que publicam ou rodam sozinhos) e a versão no `pubspec.yaml` (fica a nossa). Em código, entender antes de escolher.
+5. Trocar o número em quatro lugares: `VERSAO`, `version:` do `flutter/pubspec.yaml` e `VERSION` dos dois roteiros
+   `infosolut-*.yml`. Copiar de `flutter-build.yml` as versões de Rust, Flutter, LLVM e vcpkg, se mudaram.
+6. Conferir a lista de DLL em `flutter/windows/runner/CMakeLists.txt` com os plugins da versão nova.
+7. `git submodule update --init --recursive`, compilar com os testes, testar num PC nosso e atualizar esta seção.
+8. Só então: assinar, etiqueta `p2p-<número>`, publicar o código antes do instalador, agente novo e todos os links.
+
+Teste mínimo: abrir, conectar direto e pelo relay, técnico em VPN, Ctrl+Alt+Del, Server Core, travar ao fechar e ao
+cair a rede, copiar arquivo, dois monitores, som, atualizar por cima da versão anterior sem perder ID nem senha.
+
 ## Assinatura
 
 Certificado próprio (autoassinado) da Infosolut, com a chave só no SRV-APP (Cert:\LocalMachine\My, não exportável, nunca

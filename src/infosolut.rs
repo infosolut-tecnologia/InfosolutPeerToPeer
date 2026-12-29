@@ -7,6 +7,11 @@ use base::config::keys;
 use hbb_common::config;
 
 pub const APP_NAME: &str = "InfosolutPeerToPeer";
+// Número do nosso pacote (instalador, link, agente e Central): o último número é o do RustDesk vezes 100 mais
+// a nossa revisão, de 10 a 99. RustDesk 1.5.5 = 1.5.510, 1.5.511...; RustDesk 1.6.0 = 1.6.10. A regra está
+// em INFOSOLUT.md. crate::VERSION (Cargo.toml) continua a oficial: é ela que o outro lado da conexão usa para
+// saber o que este programa aceita.
+pub const VERSAO: &str = "1.5.510";
 // Servidor próprio. A chave é a PÚBLICA do servidor (não é segredo); a mesma do agente Infosolut.
 pub const SERVIDOR: &str = "infosolut.dnsalias.com";
 pub const CHAVE: &str = "C8aCnvIMNPwUzMT9+QtFzu1gaKsFN9ag8HvQA2XD2HU=";
@@ -65,6 +70,19 @@ pub fn ler_senha_stdin() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn numero_nosso_vem_da_versao_oficial() {
+        let partes = |v: &str| v.split('.').map(|n| n.parse::<u32>().unwrap()).collect::<Vec<_>>();
+        let (nossa, oficial) = (partes(super::VERSAO), partes(crate::VERSION));
+        assert_eq!(nossa.len(), 3);
+        assert_eq!(nossa[..2], oficial[..2]);
+        assert_eq!(nossa[2] / 100, oficial[2], "a base mudou: troque VERSAO");
+        assert!((10..100).contains(&(nossa[2] % 100)));
+        // O .exe leva o número do pubspec. Menor que o do instalado, o Windows Installer pode tirar o velho e não pôr o novo.
+        let pubspec = include_str!("../flutter/pubspec.yaml");
+        assert!(pubspec.contains(&format!("\nversion: {}+", super::VERSAO)));
+    }
+
     #[test]
     fn aplicar_fixa_nome_servidor_e_bandeja() {
         super::aplicar();

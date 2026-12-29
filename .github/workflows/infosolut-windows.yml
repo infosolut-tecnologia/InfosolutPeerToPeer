@@ -28,7 +28,7 @@ env:
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VERSION: "1.5.7"
+  VERSION: "1.5.510" # igual a VERSAO em src/infosolut.rs; regra em INFOSOLUT.md
   VCPKG_BINARY_SOURCES: "clear"
 
 jobs:
@@ -146,6 +146,8 @@ jobs:
           if ($v -cne $env:VERSION) { throw "versão '$v', esperada '$env:VERSION'" }
           $p = (Get-Item ".\rustdesk\${{ env.APP_NAME }}.exe").VersionInfo
           if ($p.ProductName -ne $env:APP_NAME -or $p.CompanyName -ne $env:FABRICANTE) { throw "propriedades: $($p.ProductName) / $($p.CompanyName)" }
+          # Menor que o do .exe já instalado, a atualização pode deixar o computador sem o programa.
+          if (-not $p.FileVersion.StartsWith("$env:VERSION+")) { throw "FileVersion '$($p.FileVersion)', esperada '$env:VERSION'" }
 
       - name: Run the Rust tests
         if: ${{ inputs.rodar_testes }}
