@@ -43,6 +43,8 @@
 
 		</InstallExecuteSequence>
 
+		<!--Sem isto o Windows pula o .exe quando o instalado tem numero maior, e a troca de versao ainda apaga o antigo: o PC fica sem o programa. "a" = regrava sempre.-->
+		<Property Id="REINSTALLMODE" Value="amus" />
 		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" />
 
 		<Feature Id="App" Level="1" AllowAdvertise="no" Display="expand" Title="!(loc.F_App)" Description="!(loc.F_App_Desc)" AllowAbsent="no">
