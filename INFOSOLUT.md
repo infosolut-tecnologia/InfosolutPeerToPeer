@@ -60,9 +60,17 @@ no GitHub). `infosolut/criar-certificado.ps1` cria uma vez; `infosolut/assinar.p
 workflow gerou. O Agente Infosolut instala a parte pública nos clientes e só instala um MSI com essa
 assinatura e a soma SHA-256 esperada.
 
-Ordem: o executável fica dentro do MSI, então assinar só o MSI deixa o `.exe` instalado sem assinatura.
-- Hoje: baixar o artefato `InfosolutPeerToPeer-windows-x64-msi`, rodar no SRV-APP (C:\Central\assinatura) `assinar.ps1 -Arquivo <msi>` e
-  hospedar esse MSI. A cadeia de confiança é o MSI assinado + a soma conferida pelo agente.
-- Depois (proposta): baixar o artefato `-pasta`, `assinar.ps1 -Pasta <pasta>`, e montar o MSI com os
-  arquivos já assinados (um segundo workflow que só empacota, recebendo a pasta assinada, ou WiX e
-  Visual Studio Build Tools no SRV-APP) e assinar o MSI no fim.
+O executável fica dentro do MSI: assinar só o MSI deixa o `.exe` e as DLL instalados sem assinatura.
+1. Baixar o artefato `InfosolutPeerToPeer-windows-x64-msi` e levar o MSI ao SRV-APP (C:\Central\assinatura), com
+   `assinar.ps1` e `conteudo-msi.ps1` na mesma pasta.
+2. `assinar.ps1 -Arquivo <msi> -ComConteudo`: assina os `.exe` e `.dll` sem assinatura dentro do MSI, refaz o cab
+   e assina o MSI no fim. Não mexe no que o fabricante já assinou (monitor virtual). Só usa ferramenta do Windows.
+3. A soma SHA-256 que ele mostra é a que vai no agente. Hospedar esse MSI.
+
+`conteudo-msi.teste.ps1 -Msi <msi>` prova o passo 2 numa cópia, sem certificado e sem instalar.
+
+## Troca por número menor
+
+O Windows Installer pula arquivo com número menor que o instalado e depois apaga o antigo, o que deixaria o PC
+sem o programa. `REINSTALLMODE=amus` no `Package.wxs` manda gravar sempre. O workflow também barra `.exe` com
+número diferente do pacote.

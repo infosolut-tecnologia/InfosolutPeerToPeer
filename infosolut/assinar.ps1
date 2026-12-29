@@ -1,8 +1,9 @@
 ﻿# Assina NO SRV-APP (a chave não vai para o GitHub) o que o workflow "InfosolutPeerToPeer Windows" gerou.
 #   powershell -ExecutionPolicy Bypass -File .\infosolut\assinar.ps1 -Arquivo C:\caminho\InfosolutPeerToPeer-1.5.3-x86_64.msi
+#   powershell -ExecutionPolicy Bypass -File .\infosolut\assinar.ps1 -Arquivo C:\caminho\InfosolutPeerToPeer-1.5.3-x86_64.msi -ComConteudo
 #   powershell -ExecutionPolicy Bypass -File .\infosolut\assinar.ps1 -Pasta C:\caminho\InfosolutPeerToPeer-windows-x64-pasta
 #
-# -Arquivo: assina um MSI ou EXE pronto. -Pasta: assina os .exe/.dll do programa (artefato "pasta"), para o
+# -Arquivo: assina um MSI ou EXE pronto. Com -ComConteudo, assina antes o .exe e as .dll de dentro do MSI. -Pasta: assina os .exe/.dll do programa (artefato "pasta"), para o
 # caminho em que o MSI é montado depois com os arquivos já assinados (ver INFOSOLUT.md, "Assinatura").
 # Usa o certificado de criar-certificado.ps1 (padrão Cert:\LocalMachine\My, no SRV-APP, como administrador) e põe carimbo de tempo: a assinatura
 # continua válida depois que o certificado vencer. Usa o signtool (Windows SDK) se houver, com carimbo
@@ -10,6 +11,7 @@
 param(
     [string]$Arquivo,
     [string]$Pasta,
+    [switch]$ComConteudo,
     [string]$Digital,  # impressão digital; vazio = o único certificado Infosolut válido da loja
     [string]$Carimbo = 'http://timestamp.digicert.com',
     [string]$Loja = 'Cert:\LocalMachine\My'
@@ -44,7 +46,13 @@ function Assinar-Um([string]$f) {
     '{0,-12} {1}' -f $s.Status, $f
 }
 
+if ($ComConteudo -and $Arquivo -notlike '*.msi') { throw '-ComConteudo é só para -Arquivo com um .msi.' }
+
 if ($Arquivo) {
+    if ($ComConteudo) {
+        . (Join-Path $PSScriptRoot 'conteudo-msi.ps1')
+        Assinar-ConteudoMsi $Arquivo { param($f) Assinar-Um $f }
+    }
     Assinar-Um (Resolve-Path $Arquivo).Path
     Write-Host "SHA-256 (use no agente): $((Get-FileHash $Arquivo -Algorithm SHA256).Hash.ToLower())"
 } else {
