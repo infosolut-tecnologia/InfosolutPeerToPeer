@@ -659,6 +659,10 @@ impl Connection<'_> {
             control_permissions,
             last_test_delay: None,
             network_delay: 0,
+            // Ao fechar a conexão, trava a sessão do Windows (PC ou servidor): o usuário digita a senha.
+            #[cfg(windows)]
+            lock_after_session_end: true,
+            #[cfg(not(windows))]
             lock_after_session_end: false,
             show_remote_cursor: false,
             follow_remote_cursor: false,
@@ -1154,7 +1158,7 @@ impl Connection<'_> {
                         }
                     }
                     if let Err(err) = conn.stream.send(&value as &Message).await {
-                        conn.on_close(&err.to_string(), false).await;
+                        conn.on_close(&err.to_string(), true).await; // Infosolut: queda de rede também trava a sessão
                         break;
                     }
                 },
@@ -1204,7 +1208,7 @@ impl Connection<'_> {
                             #[cfg(not(target_os = "ios"))]
                             if let Some(msg_out) = crate::clipboard::get_msg_if_not_support_multi_clip(&conn.lr.version, &conn.lr.my_platform, _multi_clipboards) {
                                 if let Err(err) = conn.stream.send(&msg_out).await {
-                                    conn.on_close(&err.to_string(), false).await;
+                                    conn.on_close(&err.to_string(), true).await; // Infosolut: queda de rede também trava a sessão
                                     break;
                                 }
                                 continue;
@@ -1215,7 +1219,7 @@ impl Connection<'_> {
 
                     let msg: &Message = &msg;
                     if let Err(err) = conn.stream.send(msg).await {
-                        conn.on_close(&err.to_string(), false).await;
+                        conn.on_close(&err.to_string(), true).await; // Infosolut: queda de rede também trava a sessão
                         break;
                     }
                 },
@@ -5120,6 +5124,8 @@ impl Connection<'_> {
         if let Some(q) = o.supported_decoding.clone().take() {
             scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Update(self.inner.id(), q));
         }
+        // Infosolut: no Windows a trava ao fechar é obrigatória; o técnico não desliga.
+        #[cfg(not(windows))]
         if let Ok(q) = o.lock_after_session_end.enum_value() {
             if q != BoolOption::NotSet {
                 self.lock_after_session_end = q == BoolOption::Yes;
