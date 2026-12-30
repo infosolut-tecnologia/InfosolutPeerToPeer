@@ -35,6 +35,14 @@ pub fn aplicar() {
     fixas.insert(keys::OPTION_VERIFICATION_METHOD.to_owned(), "use-permanent-password".to_owned());
     drop(fixas);
 
+    // Só o padrão: quem desligar continua desligado. A letra digitada por dentro de outro acesso remoto (TI Flux) ou por um
+    // gerenciador de senhas chega como texto, não como tecla; sem isto o código dela era lido como posição no teclado e
+    // saía outra letra no computador acessado (visto em 29/12/2026).
+    config::DEFAULT_LOCAL_SETTINGS
+        .write()
+        .unwrap()
+        .insert(keys::OPTION_ALLOW_UNICODE_INPUT.to_owned(), "Y".to_owned());
+
     let mut embutidas = config::BUILTIN_SETTINGS.write().unwrap();
     for k in [
         keys::OPTION_HIDE_TRAY, // sem ícone perto do relógio
