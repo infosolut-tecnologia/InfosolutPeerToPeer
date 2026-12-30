@@ -25,6 +25,10 @@ const kUseTemporaryPassword = "use-temporary-password";
 const kUsePermanentPassword = "use-permanent-password";
 const kUseBothPasswords = "use-both-passwords";
 
+/// Infosolut: título da janela de quem está conectado (--cm) enquanto houver acesso autorizado. O agente procura este
+/// texto exato para avisar o fim do acesso: não traduzir nem mudar sem mudar o agente.
+const kTituloAcessoAtivo = "Infosolut - acesso remoto ativo";
+
 class ServerModel with ChangeNotifier {
   bool _isStart = false; // Android MainService status
   bool _mediaOk = false;
@@ -51,6 +55,24 @@ class ServerModel with ChangeNotifier {
   final List<Client> _clients = [];
 
   Timer? cmHiddenTimer;
+
+  // Título do RustDesk (o da aba escolhida). O inicial é o de main.cpp; só o nome do programa não serve: por ele o
+  // clique do navegador acha a janela principal.
+  late String _tituloComum = "${getWindowName()} - Connection Manager";
+
+  /// Infosolut: o único lugar que decide o título da janela de quem está conectado.
+  void atualizarTituloCm({String? comum}) {
+    if (desktopType != DesktopType.cm) return;
+    if (comum != null) _tituloComum = comum;
+    final ativo = _clients.any((c) => c.authorized && !c.disconnected);
+    windowManager.setTitle(ativo ? kTituloAcessoAtivo : _tituloComum);
+  }
+
+  @override
+  void notifyListeners() {
+    atualizarTituloCm();
+    super.notifyListeners();
+  }
 
   final _wakelockKey = UniqueKey();
 
@@ -519,6 +541,7 @@ class ServerModel with ChangeNotifier {
         debugPrint("Failed to decode clientJson '$clientJson', error $e");
       }
     }
+    atualizarTituloCm();
     if (desktopType == DesktopType.cm) {
       if (_clients.isEmpty) {
         hideCmWindow();

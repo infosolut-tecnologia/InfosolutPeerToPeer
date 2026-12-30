@@ -19,6 +19,8 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
   - com o programa já aberto, o clique do navegador é entregue antes de carregar a `librustdesk.dll`; opção
     `--escondido`, que deixa o programa carregado e sem janela (`flutter/windows/runner/main.cpp`,
     `flutter/lib/main.dart`, `flutter/lib/common.dart`, `src/core_main.rs`);
+  - a janela de quem está conectado tem o título fixo `Infosolut - acesso remoto ativo` enquanto houver acesso
+    autorizado; o agente o procura para avisar o fim do acesso (`flutter/lib/models/server_model.dart`);
   - ícone próprio (monitor), gerado por `res/infosolut/gerar_icones.go` a partir de
     `res/infosolut/icone.svg`;
   - compilação para Windows x64 em `.github/workflows/infosolut-windows.yml` e para Linux x86_64

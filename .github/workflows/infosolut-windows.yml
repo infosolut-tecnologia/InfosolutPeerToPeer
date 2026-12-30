@@ -87,6 +87,10 @@ jobs:
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
 
+      - name: Run our Dart test
+        working-directory: flutter
+        run: flutter test --no-pub --timeout 60s test/infosolut_titulo_acesso_test.dart
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
