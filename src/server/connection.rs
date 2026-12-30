@@ -196,6 +196,8 @@ lazy_static::lazy_static! {
     static ref LOGIN_FAILURES: [Arc::<Mutex<HashMap<String, (i32, i32, i32)>>>; 3] = Default::default();
     static ref SESSIONS: Arc::<Mutex<HashMap<SessionKey, Session>>> = Default::default();
     static ref ALIVE_CONNS: Arc::<Mutex<Vec<i32>>> = Default::default();
+    // Infosolut: telas que já estão fechando, para duas que caem juntas não esperarem uma pela outra.
+    static ref TELAS_FECHANDO: Mutex<HashSet<i32>> = Default::default();
     pub static ref AUTHED_CONNS: Arc::<Mutex<Vec<AuthedConn>>> = Default::default();
     pub static ref CONTROL_PERMISSIONS_ARRAY: Arc::<Mutex<Vec<(i32, ControlPermissions)>>> = Default::default();
     static ref WAKELOCK_SENDER: Arc::<Mutex<std::sync::mpsc::Sender<(usize, usize)>>> = Arc::new(Mutex::new(start_wakelock_thread()));
@@ -659,10 +661,6 @@ impl Connection<'_> {
             control_permissions,
             last_test_delay: None,
             network_delay: 0,
-            // Ao fechar a conexão, trava a sessão do Windows (PC ou servidor): o usuário digita a senha.
-            #[cfg(windows)]
-            lock_after_session_end: true,
-            #[cfg(not(windows))]
             lock_after_session_end: false,
             show_remote_cursor: false,
             follow_remote_cursor: false,
@@ -848,7 +846,7 @@ impl Connection<'_> {
                         ipc::Data::CmErr(e) => {
                             if e != "expected" {
                                 // cm closed before connection
-                                conn.on_close(&format!("connection manager error: {}", e), false).await;
+                                conn.on_close(&format!("connection manager error: {}", e), true).await; // Infosolut: a sessão já estava aberta
                                 break;
                             }
                         }
@@ -1181,7 +1179,7 @@ impl Connection<'_> {
                             match &m.union {
                                 Some(misc::Union::StopService(_)) => {
                                     conn.send_close_reason_no_retry("").await;
-                                    conn.on_close("stop service", false).await;
+                                    conn.on_close("stop service", true).await; // Infosolut: troca de versão no meio do acesso também trava
                                     break;
                                 }
                                 _ => {},
@@ -5124,8 +5122,6 @@ impl Connection<'_> {
         if let Some(q) = o.supported_decoding.clone().take() {
             scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Update(self.inner.id(), q));
         }
-        // Infosolut: no Windows a trava ao fechar é obrigatória; o técnico não desliga.
-        #[cfg(not(windows))]
         if let Ok(q) = o.lock_after_session_end.enum_value() {
             if q != BoolOption::NotSet {
                 self.lock_after_session_end = q == BoolOption::Yes;
@@ -5565,11 +5561,17 @@ impl Connection<'_> {
         // But it's not necessary now and we have to consider two audio services(client, server).
         crate::audio_service::set_voice_call_input_device(None, true);
         log::info!("#{} Connection closed: {}", self.inner.id(), reason);
-        if lock
-            && self.lock_after_session_end
-            && self.keyboard
-            && !raii::AuthedConnID::session_reconnected(self.inner.id(), &self.session_key())
-        {
+        // Infosolut: no Windows, fechar o acesso à tela sempre trava a sessão; o técnico não desliga. Só depois de
+        // autorizado: senha errada, recusa e túnel não podem travar o computador de quem está usando.
+        let trava = if cfg!(windows) {
+            self.is_authed_remote_conn()
+                && raii::AuthedConnID::ultima_tela(self.inner.id(), &self.session_key())
+        } else {
+            self.lock_after_session_end
+                && self.keyboard
+                && !raii::AuthedConnID::session_reconnected(self.inner.id(), &self.session_key())
+        };
+        if lock && trava {
             #[cfg(target_os = "macos")]
             privacy_mode::macos::turn_off_before_lock(self.inner.id());
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -7181,6 +7183,22 @@ mod raii {
                 .any(|c| Self::is_newer_session_remote(c, id, key))
         }
 
+        /// Infosolut: marca esta conexão como fechando e diz se não há outra tela em uso.
+        pub fn ultima_tela(id: i32, key: &SessionKey) -> bool {
+            let conns = AUTHED_CONNS.lock().unwrap();
+            let mut fechando = TELAS_FECHANDO.lock().unwrap();
+            fechando.insert(id);
+            crate::infosolut_trava::ultima_tela(
+                id,
+                key,
+                conns.iter().map(|c| crate::infosolut_trava::Aberta {
+                    id: c.conn_id,
+                    tela: c.conn_type == AuthConnType::Remote && !fechando.contains(&c.conn_id),
+                    sessao: &c.session_key,
+                }),
+            )
+        }
+
         pub fn new(
             conn_id: i32,
             conn_type: AuthConnType,
@@ -7336,6 +7354,7 @@ mod raii {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             clear_relative_mouse_active(self.0);
             AUTHED_CONNS.lock().unwrap().retain(|c| c.conn_id != self.0);
+            TELAS_FECHANDO.lock().unwrap().remove(&self.0);
             let remote_count = AUTHED_CONNS
                 .lock()
                 .unwrap()
