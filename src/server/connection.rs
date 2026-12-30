@@ -3,7 +3,7 @@ use super::login_failure_check::try_acquire_os_credential_login_gate;
 use super::login_failure_check::{
     evaluate_os_credential_policy, record_os_credential_failure, FailureScope,
 };
-use super::{input_service::*, *};
+use super::{input_service::*, primeira_imagem::PrimeiraImagem, *};
 #[cfg(feature = "unix-file-copy-paste")]
 use crate::clipboard::try_empty_clipboard_files;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -311,6 +311,7 @@ struct Session {
 struct StartCmIpcPara {
     rx_to_cm: mpsc::UnboundedReceiver<ipc::Data>,
     tx_from_cm: mpsc::UnboundedSender<ipc::Data>,
+    primeira_imagem: Arc<PrimeiraImagem>,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -466,6 +467,7 @@ pub struct Connection<'a> {
     sent_final_message: bool,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     start_cm_ipc_para: Option<StartCmIpcPara>,
+    primeira_imagem: Arc<PrimeiraImagem>,
     auto_disconnect_timer: Option<(Instant, u64)>,
     authed_conn_id: Option<self::raii::AuthedConnID>,
     file_remove_log_control: FileRemoveLogControl,
@@ -620,6 +622,7 @@ impl Connection<'_> {
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let tx_cloned = tx.clone();
+        let primeira_imagem = Arc::new(PrimeiraImagem::default());
         let mut conn = Connection {
             inner: ConnInner {
                 id,
@@ -700,7 +703,9 @@ impl Connection<'_> {
             start_cm_ipc_para: Some(StartCmIpcPara {
                 rx_to_cm,
                 tx_from_cm,
+                primeira_imagem: primeira_imagem.clone(),
             }),
+            primeira_imagem,
             auto_disconnect_timer: None,
             authed_conn_id: None,
             file_remove_log_control: FileRemoveLogControl::new(id),
@@ -1158,6 +1163,9 @@ impl Connection<'_> {
                     if let Err(err) = conn.stream.send(&value as &Message).await {
                         conn.on_close(&err.to_string(), true).await; // Infosolut: queda de rede também trava a sessão
                         break;
+                    }
+                    if matches!(value.union, Some(message::Union::VideoFrame(_))) {
+                        conn.primeira_imagem.enviada.set(std::time::Instant::now()).ok();
                     }
                 },
                 Some((instant, value)) = rx.recv() => {
@@ -2020,6 +2028,10 @@ impl Connection<'_> {
         } else if self.terminal {
             (4, AuthConnType::Terminal)
         } else {
+            self.primeira_imagem
+                .tela_autorizada
+                .set(std::time::Instant::now())
+                .ok();
             (0, AuthConnType::Remote)
         };
         self.authed_conn_id = Some(self::raii::AuthedConnID::new(
@@ -3011,7 +3023,7 @@ impl Connection<'_> {
             tokio::spawn(async move {
                 #[cfg(windows)]
                 let tx_from_cm_clone = p.tx_from_cm.clone();
-                if let Err(err) = start_ipc(p.rx_to_cm, p.tx_from_cm).await {
+                if let Err(err) = start_ipc(p.rx_to_cm, p.tx_from_cm, p.primeira_imagem).await {
                     log::warn!("ipc to connection manager exit: {}", err);
                     // https://github.com/rustdesk/rustdesk-server-pro/discussions/382#discussioncomment-10525725, cm may start failed
                     #[cfg(windows)]
@@ -6664,6 +6676,7 @@ pub fn claim_pending_switch_sides_uuid(id: &str, uuid: &uuid::Uuid) -> bool {
 async fn start_ipc(
     mut rx_to_cm: mpsc::UnboundedReceiver<ipc::Data>,
     tx_from_cm: mpsc::UnboundedSender<ipc::Data>,
+    primeira_imagem: Arc<PrimeiraImagem>,
 ) -> ResultType<()> {
     use hbb_common::anyhow::anyhow;
 
@@ -6676,6 +6689,14 @@ async fn start_ipc(
     let mut stream = None;
     if let Ok(s) = crate::ipc::connect(1000, "_cm").await {
         stream = Some(s);
+    }
+    if stream.is_none() {
+        let espera = Instant::now();
+        while !primeira_imagem.janela_pode_abrir(espera.elapsed()) {
+            sleep(0.005).await;
+        }
+        // Outra conexão pode ter aberto a janela durante a espera.
+        stream = crate::ipc::connect(1000, "_cm").await.ok();
     }
     if stream.is_none() {
         let args = vec!["--cm"];
