@@ -622,7 +622,7 @@ impl Connection<'_> {
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let tx_cloned = tx.clone();
-        let primeira_imagem = Arc::new(PrimeiraImagem::default());
+        let primeira_imagem = Arc::new(PrimeiraImagem::new());
         let mut conn = Connection {
             inner: ConnInner {
                 id,
@@ -1160,12 +1160,21 @@ impl Connection<'_> {
                             video_service::notify_video_frame_fetched(vf.display as usize, id, Some(instant.into()));
                         }
                     }
+                    let envio = Instant::now();
                     if let Err(err) = conn.stream.send(&value as &Message).await {
                         conn.on_close(&err.to_string(), true).await; // Infosolut: queda de rede também trava a sessão
                         break;
                     }
-                    if matches!(value.union, Some(message::Union::VideoFrame(_))) {
-                        conn.primeira_imagem.enviada.set(std::time::Instant::now()).ok();
+                    if matches!(value.union, Some(message::Union::VideoFrame(_)))
+                        && conn.primeira_imagem.enviada.set(std::time::Instant::now()).is_ok()
+                    {
+                        log::info!(
+                            "#{id} opening, since connected: {}; {} KB, queued {} ms, sending {} ms",
+                            conn.primeira_imagem.resumo(),
+                            hbb_common::protobuf::Message::compute_size(&*value) / 1024,
+                            (envio - instant).as_millis(),
+                            envio.elapsed().as_millis()
+                        );
                     }
                 },
                 Some((instant, value)) = rx.recv() => {
@@ -2333,6 +2342,10 @@ impl Connection<'_> {
         let mut msg_out = Message::new();
         msg_out.set_login_response(res);
         self.send(msg_out).await;
+        self.primeira_imagem
+            .resposta
+            .set(std::time::Instant::now())
+            .ok();
         self.update_scoped_login_options().await;
         if let Some((dir, show_hidden)) = self.file_transfer.clone() {
             self.keyboard = false;
@@ -3068,6 +3081,10 @@ impl Connection<'_> {
         }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            self.primeira_imagem
+                .pedido
+                .set(std::time::Instant::now())
+                .ok();
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -6695,6 +6712,10 @@ async fn start_ipc(
         while !primeira_imagem.janela_pode_abrir(espera.elapsed()) {
             sleep(0.005).await;
         }
+        log::info!(
+            "cm waited {} ms for the first image",
+            espera.elapsed().as_millis()
+        );
         // Outra conexão pode ter aberto a janela durante a espera.
         stream = crate::ipc::connect(1000, "_cm").await.ok();
     }

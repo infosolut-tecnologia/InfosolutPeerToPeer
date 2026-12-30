@@ -1754,6 +1754,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 Some(message::Union::Hash(hash)) => {
+                    log::info!("login challenge received");
                     if !self
                         .handler
                         .handle_hash(

@@ -629,7 +629,9 @@ fn run(vs: VideoService) -> ResultType<()> {
     #[cfg(windows)]
     let dxgi_recovery_state = vs.dxgi_recovery_state.clone();
     let sp = vs.sp;
+    let abertura = Instant::now();
     let mut c = get_capturer(vs.source, display_idx, last_portable_service_running)?;
+    let captura_criada = abertura.elapsed();
     #[cfg(windows)]
     // ACCESS_LOST marks the next successful capturer creation as a recovery. This timestamp is
     // consumed once and temporarily holds off the normal WouldBlock-to-GDI fallback, giving the
@@ -690,6 +692,7 @@ fn run(vs: VideoService) -> ResultType<()> {
             )?
         }
     };
+    let codificador_criado = abertura.elapsed();
     #[cfg(feature = "vram")]
     c.set_output_texture(encoder.input_texture());
     #[cfg(target_os = "android")]
@@ -729,6 +732,7 @@ fn run(vs: VideoService) -> ResultType<()> {
     let repeat_encode_max = 10;
     let mut encode_fail_counter = 0;
     let mut first_frame = true;
+    let mut leituras_vazias = 0;
     // Set once the encoder emits its first packet; until then it may legitimately return nothing.
     let mut encoder_warmed_up = false;
     let capture_width = c.width;
@@ -866,7 +870,10 @@ fn run(vs: VideoService) -> ResultType<()> {
                         }
                     }
 
+                    let primeira = first_frame;
+                    let tela_lida = abertura.elapsed();
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
+                    let convertida = abertura.elapsed();
                     static_refresh.on_frame(&frame);
                     let result = handle_one_frame(
                         display_idx,
@@ -881,6 +888,16 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
+                    if primeira {
+                        log::info!(
+                            "first image, since the service woke up: capturer {} ms, encoder {} ms, screen read {} ms ({leituras_vazias} empty), converted {} ms, encoded {} ms",
+                            captura_criada.as_millis(),
+                            codificador_criado.as_millis(),
+                            tela_lida.as_millis(),
+                            convertida.as_millis(),
+                            abertura.elapsed().as_millis()
+                        );
+                    }
                     static_refresh.on_frame_encoded(&result);
                     frame_controller.set_send(now, result.send_conn_ids);
                     send_counter += 1;
@@ -900,6 +917,9 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         match res {
             Err(ref e) if e.kind() == WouldBlock => {
+                if first_frame {
+                    leituras_vazias += 1;
+                }
                 #[cfg(windows)]
                 if super::primeira_imagem::ler_de_novo_ja(
                     first_frame,

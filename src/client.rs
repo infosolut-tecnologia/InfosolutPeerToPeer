@@ -4073,6 +4073,12 @@ pub fn start_video_thread<F, T>(
                         let display = vf.display as usize;
                         let start = std::time::Instant::now();
                         let format = CodecFormat::from(&vf);
+                        let primeira = video_handler.is_none();
+                        let tamanho = if primeira {
+                            hbb_common::protobuf::Message::compute_size(&vf) / 1024
+                        } else {
+                            0
+                        };
                         if video_handler.is_none() {
                             let mut handler = VideoHandler::new(format, display);
                             let record_state = session.lc.read().unwrap().record_state;
@@ -4087,14 +4093,24 @@ pub fn start_video_thread<F, T>(
                             let mut pixelbuffer = true;
                             let mut tmp_chroma = None;
                             let format_changed = handler.decoder.format() != format;
+                            let decodificador = start.elapsed();
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
+                                    let decodificada = start.elapsed();
                                     video_callback(
                                         display,
                                         &mut handler.rgb,
                                         handler.texture.texture,
                                         pixelbuffer,
                                     );
+                                    if primeira {
+                                        log::info!(
+                                            "first image, since received: {tamanho} KB, decoder {} ms, decoded {} ms, handed to the window {} ms",
+                                            decodificador.as_millis(),
+                                            decodificada.as_millis(),
+                                            start.elapsed().as_millis()
+                                        );
+                                    }
 
                                     // chroma
                                     if tmp_chroma.is_some() && last_chroma != tmp_chroma {

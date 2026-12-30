@@ -1,4 +1,4 @@
-//! Infosolut: marcos da abertura do acesso no computador acessado, do pedido de entrada à primeira imagem.
+//! Infosolut: marcos da abertura do acesso no computador acessado, da ligação à primeira imagem.
 
 use std::{
     sync::OnceLock,
@@ -10,13 +10,40 @@ const JANELA_ESPERA_IMAGEM: Duration = Duration::from_millis(400);
 /// Entrada que ainda não foi aceita (senha errada, aprovação por clique) ou que não é da tela não terá imagem.
 const JANELA_ESPERA_ACEITE: Duration = Duration::from_millis(50);
 
-#[derive(Default)]
 pub struct PrimeiraImagem {
+    ligada: Instant,
+    pub pedido: OnceLock<Instant>,
     pub tela_autorizada: OnceLock<Instant>,
+    pub resposta: OnceLock<Instant>,
     pub enviada: OnceLock<Instant>,
 }
 
 impl PrimeiraImagem {
+    pub fn new() -> Self {
+        Self {
+            ligada: Instant::now(),
+            pedido: OnceLock::new(),
+            tela_autorizada: OnceLock::new(),
+            resposta: OnceLock::new(),
+            enviada: OnceLock::new(),
+        }
+    }
+
+    /// Para o log: quando cada marco aconteceu, contado da ligação. "-" é marco que não houve.
+    pub fn resumo(&self) -> String {
+        let desde = |marco: &OnceLock<Instant>| match marco.get() {
+            Some(t) => format!("{} ms", t.duration_since(self.ligada).as_millis()),
+            None => "-".to_owned(),
+        };
+        format!(
+            "login request {}, authorized {}, response sent {}, first image sent {}",
+            desde(&self.pedido),
+            desde(&self.tela_autorizada),
+            desde(&self.resposta),
+            desde(&self.enviada)
+        )
+    }
+
     /// Abrir a janela de quem está conectado sobe um Flutter inteiro e disputa o processador com a primeira imagem.
     pub fn janela_pode_abrir(&self, espera: Duration) -> bool {
         let limite = match self.tela_autorizada.get() {
@@ -46,8 +73,19 @@ mod tests {
     const MS: fn(u64) -> Duration = Duration::from_millis;
 
     #[test]
+    fn resumo_conta_da_ligacao_e_marca_o_que_faltou() {
+        let p = PrimeiraImagem::new();
+        p.pedido.set(p.ligada + MS(40)).unwrap();
+        p.enviada.set(p.ligada + MS(300)).unwrap();
+        assert_eq!(
+            p.resumo(),
+            "login request 40 ms, authorized -, response sent -, first image sent 300 ms"
+        );
+    }
+
+    #[test]
     fn janela_espera_a_imagem_mas_nunca_deixa_de_abrir() {
-        let p = PrimeiraImagem::default();
+        let p = PrimeiraImagem::new();
         p.tela_autorizada.set(Instant::now()).unwrap();
         assert!(!p.janela_pode_abrir(MS(399)));
         assert!(p.janela_pode_abrir(MS(400)));
@@ -65,7 +103,7 @@ mod tests {
 
     #[test]
     fn sem_tela_autorizada_a_janela_quase_nao_espera() {
-        let p = PrimeiraImagem::default();
+        let p = PrimeiraImagem::new();
         assert!(!p.janela_pode_abrir(MS(49)));
         assert!(p.janela_pode_abrir(MS(50)));
     }
