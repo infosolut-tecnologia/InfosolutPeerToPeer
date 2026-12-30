@@ -901,6 +901,16 @@ fn run(vs: VideoService) -> ResultType<()> {
         match res {
             Err(ref e) if e.kind() == WouldBlock => {
                 #[cfg(windows)]
+                if super::primeira_imagem::ler_de_novo_ja(
+                    first_frame,
+                    c.is_gdi(),
+                    start.elapsed(),
+                    spf,
+                ) {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                #[cfg(windows)]
                 if dxgi_recovery_started
                     .map(|started| started.elapsed() >= DXGI_RECOVERY_FRAME_GRACE)
                     .unwrap_or(true)

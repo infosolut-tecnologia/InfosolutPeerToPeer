@@ -27,6 +27,18 @@ impl PrimeiraImagem {
     }
 }
 
+/// Logo depois de criada, a captura do Windows costuma devolver um quadro vazio e a tela de verdade em poucos
+/// milissegundos. Diz se vale ler de novo já, em vez de esperar a próxima volta (66 ms). Passado esse tempo, segue
+/// a contagem de sempre até a troca para GDI.
+pub fn ler_de_novo_ja(
+    primeiro_quadro: bool,
+    gdi: bool,
+    desde_o_inicio: Duration,
+    volta: Duration,
+) -> bool {
+    primeiro_quadro && !gdi && desde_o_inicio < volta
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,6 +53,14 @@ mod tests {
         assert!(p.janela_pode_abrir(MS(400)));
         p.enviada.set(Instant::now()).unwrap();
         assert!(p.janela_pode_abrir(MS(0)));
+    }
+
+    #[test]
+    fn so_o_comeco_da_captura_le_de_novo_sem_esperar() {
+        assert!(ler_de_novo_ja(true, false, MS(3), MS(66)));
+        assert!(!ler_de_novo_ja(true, false, MS(66), MS(66)));
+        assert!(!ler_de_novo_ja(false, false, MS(3), MS(66)));
+        assert!(!ler_de_novo_ja(true, true, MS(3), MS(66)));
     }
 
     #[test]
