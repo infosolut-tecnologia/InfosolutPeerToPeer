@@ -105,6 +105,7 @@ mod audio_state_tests;
 pub mod file_trait;
 pub mod helper;
 pub mod io_loop;
+mod liga_junto;
 pub mod screenshot;
 
 pub const MILLI1: Duration = Duration::from_millis(1);
@@ -1527,19 +1528,50 @@ impl Client {
         // Prefer P2P: a direct result wins outright, a relayed WebRTC (TURN) is held for the
         // window so a direct punch can still land. Falls back to plain select_ok when only one
         // kind is present.
-        let direct_result = match (webrtc_fut, direct_futures.is_empty()) {
-            (Some(webrtc_fut), false) => {
-                race_transports_prefer_webrtc(
-                    webrtc_fut,
-                    direct_futures,
-                    Self::relay_fallback_delay_ms(),
-                    |r| r.3,
-                )
-                .await
+        // Infosolut: a passagem corre junto com a direta (liga_junto.rs). WebRTC tem a espera dela; sem a identidade do
+        // outro lado, ele abriria sessão também para a ligação que perdeu: nesses casos segue uma de cada vez.
+        let junto = !relay_server.is_empty()
+            && !signed_id_pk.is_empty()
+            && webrtc_fut.is_none()
+            && !interface.is_force_relay();
+        let switch_code = interface.get_switch_code();
+        let request_relay = || {
+            Self::request_relay(
+                peer_id,
+                relay_server.to_owned(),
+                rendezvous_server,
+                !signed_id_pk.is_empty(),
+                key,
+                token,
+                conn_type,
+                &switch_code,
+            )
+        };
+        let direct_fut = async {
+            match (webrtc_fut, direct_futures.is_empty()) {
+                (Some(webrtc_fut), false) => {
+                    race_transports_prefer_webrtc(
+                        webrtc_fut,
+                        direct_futures,
+                        Self::relay_fallback_delay_ms(),
+                        |r| r.3,
+                    )
+                    .await
+                }
+                (Some(webrtc_fut), true) => webrtc_fut.await,
+                (None, false) => select_ok(direct_futures).await.map(|c| c.0),
+                (None, true) => Err(anyhow!("No direct transport available")),
             }
-            (Some(webrtc_fut), true) => webrtc_fut.await,
-            (None, false) => select_ok(direct_futures).await.map(|c| c.0),
-            (None, true) => Err(anyhow!("No direct transport available")),
+        };
+        let (direct_result, relay_result) = if junto {
+            liga_junto::direta_ou_passagem(
+                direct_fut,
+                liga_junto::dianteira(is_local),
+                request_relay(),
+            )
+            .await
+        } else {
+            (direct_fut.await, None)
         };
         let (mut conn, kcp, mut typ, mut direct) = match direct_result {
             Ok((conn, kcp, typ, direct)) => (Ok(conn), kcp, typ, direct),
@@ -1557,18 +1589,10 @@ impl Client {
         // preferred outcome, not a violation.
         if (interface.is_force_relay() && typ != "WebRTC") || conn.is_err() {
             if !relay_server.is_empty() {
-                let switch_code = interface.get_switch_code();
-                conn = Self::request_relay(
-                    peer_id,
-                    relay_server.to_owned(),
-                    rendezvous_server,
-                    !signed_id_pk.is_empty(),
-                    key,
-                    token,
-                    conn_type,
-                    &switch_code,
-                )
-                .await;
+                conn = match relay_result {
+                    Some(res) => res,
+                    None => request_relay().await,
+                };
                 if let Err(e) = conn {
                     // this direct is mainly used by on_establish_connection_error, so we update it here before bail
                     interface.update_direct(Some(false));

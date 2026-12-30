@@ -14,6 +14,8 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
     catálogo de endereços desativados; só senha permanente (`src/infosolut.rs`);
   - opção `--password-stdin`, que lê a senha permanente da entrada padrão em vez da linha de comando
     (`src/core_main.rs`);
+  - ligação direta e pelo servidor de passagem ao mesmo tempo, ficando a que ligar primeiro, em vez de esperar 1 s
+    ou mais pela direta (`src/client/liga_junto.rs`, usado em `connect` de `src/client.rs`);
   - ícone próprio (monitor), gerado por `res/infosolut/gerar_icones.go` a partir de
     `res/infosolut/icone.svg`;
   - compilação para Windows x64 em `.github/workflows/infosolut-windows.yml` e para Linux x86_64
