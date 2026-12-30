@@ -114,6 +114,10 @@ impl<T: Subscriber + From<ConnInner>> Service for ServiceTmpl<T> {
         } else {
             lock.subscribes.insert(sub.id(), sub.into());
         }
+        // Infosolut: acorda o serviço na hora; antes a entrada esperava a próxima volta, até HIBERNATE_TIMEOUT.
+        if let Some(handle) = &lock.handle {
+            handle.thread().unpark();
+        }
     }
 
     fn on_unsubscribe(&self, id: i32) {
@@ -321,7 +325,8 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
                         log::debug!("Exit {} service inner loop", sp.name());
                     }
                 }
-                thread::sleep(time::Duration::from_millis(HIBERNATE_TIMEOUT));
+                // `on_subscribe` interrompe esta espera.
+                thread::park_timeout(time::Duration::from_millis(HIBERNATE_TIMEOUT));
             }
             log::info!("Service {} exit", sp.name());
         });
@@ -354,5 +359,41 @@ impl<T: Subscriber + From<ConnInner>> ServiceSwap<T> {
 impl<T: Subscriber + From<ConnInner>> Drop for ServiceSwap<T> {
     fn drop(&mut self) {
         (self.0).0.write().unwrap().swap_new_subscribes();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    // A primeira imagem espera por isto: quem entra tem de ser atendido na hora, e não na próxima volta de 30 ms.
+    #[test]
+    fn entrada_acorda_o_servico_na_hora() {
+        let svc = EmptyExtraFieldService {
+            sp: GenericService::new("teste".to_owned(), false),
+        };
+        let (tx, rx) = mpsc::channel();
+        GenericService::run(&svc, move |sp: EmptyExtraFieldService| {
+            tx.send(time::Instant::now()).ok();
+            while sp.ok() {
+                thread::sleep(time::Duration::from_millis(1));
+            }
+            Ok(())
+        });
+        let mut na_hora = 0;
+        for i in 0..20 {
+            // Pausas diferentes, para a entrada cair em pontos diferentes da espera.
+            thread::sleep(time::Duration::from_millis(40 + i));
+            let entrou = time::Instant::now();
+            svc.on_subscribe(ConnInner::new(1, None, None));
+            let atendido = rx.recv_timeout(time::Duration::from_secs(5)).unwrap();
+            if atendido.saturating_duration_since(entrou) < time::Duration::from_millis(8) {
+                na_hora += 1;
+            }
+            svc.on_unsubscribe(1);
+        }
+        svc.join();
+        assert!(na_hora >= 15, "atendido na hora em {na_hora} de 20");
     }
 }
