@@ -21,11 +21,40 @@ const std::vector<std::string> parameters_white_list = {"--install", "--cm"};
 
 const wchar_t* getWindowClassName();
 
+// The process launched by the browser owns the foreground permission.
+// Transfer it to the existing RustDesk process before dispatching the
+// URI so that it can bring an existing session to the foreground.
+static void DispatchArgsToRunningWindow(HWND hwnd)
+{
+  DWORD pid = 0;
+  ::GetWindowThreadProcessId(hwnd, &pid);
+  if (pid != 0) {
+    ::AllowSetForegroundWindow(pid);
+  }
+  // Dispatch command line arguments
+  DispatchToUniLinksDesktop(hwnd);
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command)
 {
   if (auto result = service_control::HandleCommand(command_line)) {
     return static_cast<int>(*result);
+  }
+  // Infosolut: com o programa já aberto, o clique do navegador só precisa chegar à janela dele. Isso vem antes de carregar a
+  // librustdesk.dll (40 MB): na primeira vez em que o antivírus a vê, só ela leva 0,5 s. O nome é o APP_NAME de src/infosolut.rs.
+  const auto infosolut_args = GetCommandLineArguments();
+  if (infosolut_args.size() == 1) {
+    const bool is_link = infosolut_args[0].rfind("infosolutpeertopeer://", 0) == 0;
+    const bool is_hidden_start = infosolut_args[0] == "--escondido";
+    if (is_link || is_hidden_start) {
+      if (HWND running = ::FindWindowW(getWindowClassName(), L"InfosolutPeerToPeer")) {
+        if (is_link) {
+          DispatchArgsToRunningWindow(running);
+        }
+        return EXIT_SUCCESS;
+      }
+    }
   }
   HINSTANCE hInstance = LoadLibraryA("librustdesk.dll");
   if (!hInstance)
@@ -108,16 +137,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     }
     if (!allow_multiple_instances) {
       if (!command_line_arguments.empty()) {
-        // The process launched by the browser owns the foreground permission.
-        // Transfer it to the existing RustDesk process before dispatching the
-        // URI so that it can bring an existing session to the foreground.
-        DWORD pid = 0;
-        ::GetWindowThreadProcessId(hwnd, &pid);
-        if (pid != 0) {
-          ::AllowSetForegroundWindow(pid);
-        }
-        // Dispatch command line arguments
-        DispatchToUniLinksDesktop(hwnd);
+        DispatchArgsToRunningWindow(hwnd);
       } else {
         // Not called with arguments, or just open the app shortcut on desktop.
         // So we just show the main window instead.

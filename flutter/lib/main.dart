@@ -35,6 +35,10 @@ int? kWindowId;
 WindowType? kWindowType;
 late List<String> kBootArgs;
 
+/// Infosolut: `--escondido` carrega o programa sem mostrar a janela e o mantém assim quando o último acesso fecha. O clique
+/// seguinte só entrega o endereço, sem abrir tudo de novo. Quem liga isso é o agente, só no PC de técnico.
+bool get abertoEscondido => kBootArgs.contains('--escondido');
+
 Future<void> main(List<String> args) async {
   earlyAssert();
   WidgetsFlutterBinding.ensureInitialized();
@@ -156,9 +160,11 @@ void runMainApp(bool startService) async {
     // Restore the location of the main window before window hide or show.
     await restoreWindowPosition(WindowType.Main);
     // Check the startup argument, if we successfully handle the argument, we keep the main window hidden.
-    final handledByUniLinks = await initUniLinks();
+    final handledByUniLinks = !abertoEscondido && await initUniLinks();
     debugPrint("handled by uni links: $handledByUniLinks");
-    if (handledByUniLinks || handleUriLink(cmdArgs: kBootArgs)) {
+    if (abertoEscondido ||
+        handledByUniLinks ||
+        handleUriLink(cmdArgs: kBootArgs)) {
       windowManager.hide();
     } else {
       windowManager.show();

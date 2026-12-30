@@ -16,6 +16,9 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
     (`src/core_main.rs`);
   - ligação direta e pelo servidor de passagem ao mesmo tempo, ficando a que ligar primeiro, em vez de esperar 1 s
     ou mais pela direta (`src/client/liga_junto.rs`, usado em `connect` de `src/client.rs`);
+  - com o programa já aberto, o clique do navegador é entregue antes de carregar a `librustdesk.dll`; opção
+    `--escondido`, que deixa o programa carregado e sem janela (`flutter/windows/runner/main.cpp`,
+    `flutter/lib/main.dart`, `flutter/lib/common.dart`, `src/core_main.rs`);
   - ícone próprio (monitor), gerado por `res/infosolut/gerar_icones.go` a partir de
     `res/infosolut/icone.svg`;
   - compilação para Windows x64 em `.github/workflows/infosolut-windows.yml` e para Linux x86_64

@@ -99,6 +99,8 @@ pub fn core_main() -> Option<CoreMainAction> {
                 _is_quick_support = true;
             } else if arg == "--no-server" {
                 no_server = true;
+            } else if arg == "--escondido" {
+                // Infosolut: igual a abrir sem argumento; quem lê é a janela (flutter/lib/main.dart).
             } else {
                 args.push(arg);
             }
