@@ -3023,12 +3023,16 @@ impl Connection<'_> {
                     }
                 }
             });
+            // Infosolut: com a bandeja escondida, o `--tray` abre e sai sem fazer nada. Era um processo a mais em toda
+            // conexão, disputando o processador com a primeira imagem (125 ms de processador num i3-12100, 30/12/2026).
             #[cfg(all(windows, feature = "flutter"))]
-            std::thread::spawn(move || {
-                if crate::is_server() && !crate::check_process("--tray", false) {
-                    crate::platform::run_as_user(vec!["--tray"]).ok();
-                }
-            });
+            if crate::get_builtin_option(keys::OPTION_HIDE_TRAY) != "Y" {
+                std::thread::spawn(move || {
+                    if crate::is_server() && !crate::check_process("--tray", false) {
+                        crate::platform::run_as_user(vec!["--tray"]).ok();
+                    }
+                });
+            }
         }
     }
 
