@@ -154,7 +154,10 @@ jobs:
         shell: bash
         run: |
           FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)
-          cargo test --locked --release --lib --features "$FEATURES"
+          # Os testes que chamam infosolut::aplicar() ligam as opções fixas no processo inteiro e quebram um teste oficial
+          # (trusted_devices): rodam em outro processo.
+          cargo test --locked --release --lib --features "$FEATURES" -- --skip infosolut:: --skip letra_de_outro_acesso
+          cargo test --locked --release --lib --features "$FEATURES" -- infosolut:: letra_de_outro_acesso
 
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
