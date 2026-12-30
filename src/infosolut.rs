@@ -1,7 +1,7 @@
 // InfosolutPeerToPeer: versão do RustDesk (AGPL-3.0, https://github.com/rustdesk/rustdesk) com o nome,
 // o servidor e as restrições da Infosolut fixos no próprio programa, sem depender de custom.txt.
 // O código-fonte completo desta versão fica público em
-// https://github.com/infosoluttecnologia/InfosolutPeerToPeer (exigência da licença AGPL).
+// https://github.com/infosolut-tecnologia/InfosolutPeerToPeer (exigência da licença AGPL).
 
 use base::config::keys;
 use hbb_common::config;

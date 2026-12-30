@@ -13,7 +13,7 @@ NOME=infosolutpeertopeer
 APP=InfosolutPeerToPeer
 BUNDLE=flutter/build/linux/x64/release/bundle
 DESCR="Acesso remoto Infosolut (baseado no RustDesk, AGPL-3.0)"
-SITE=https://github.com/infosoluttecnologia/InfosolutPeerToPeer
+SITE=https://github.com/infosolut-tecnologia/InfosolutPeerToPeer
 
 [ -x "$BUNDLE/rustdesk" ] || { echo "faltou $BUNDLE/rustdesk"; exit 1; }
 mkdir -p "$SAIDA"
