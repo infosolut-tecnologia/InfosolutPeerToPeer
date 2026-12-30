@@ -16,6 +16,9 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
     (`src/core_main.rs`);
   - ligação direta e pelo servidor de passagem ao mesmo tempo, ficando a que ligar primeiro, em vez de esperar 1 s
     ou mais pela direta (`src/client/liga_junto.rs`, usado em `connect` de `src/client.rs`);
+  - primeira imagem sem disputa nem espera fixa no computador acessado: a janela de quem está conectado abre depois
+    dela, o serviço de vídeo acorda na hora e o log mostra o tempo de cada etapa (`src/server/primeira_imagem.rs`,
+    `src/server/service.rs`, `src/server/connection.rs`, `src/server/video_service.rs`, `src/client.rs`);
   - com o programa já aberto, o clique do navegador é entregue antes de carregar a `librustdesk.dll`; opção
     `--escondido`, que deixa o programa carregado e sem janela (`flutter/windows/runner/main.cpp`,
     `flutter/lib/main.dart`, `flutter/lib/common.dart`, `src/core_main.rs`);
