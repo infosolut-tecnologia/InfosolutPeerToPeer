@@ -4041,9 +4041,7 @@ pub fn start_video_thread<F, T>(
     let is_view_camera = session.is_view_camera();
 
     std::thread::spawn(move || {
-        #[cfg(windows)]
-        sync_cpu_usage();
-        get_hwcodec_config();
+        preparar_video();
         let mut video_handler = None;
         let mut count = 0;
         let mut duration = std::time::Duration::ZERO;
@@ -4236,6 +4234,13 @@ fn fps_calculate(
         *count = 0;
         *duration = Duration::ZERO;
     }
+}
+
+/// Perguntas ao serviço local antes do primeiro quadro. Só rodam uma vez; quem chega depois espera a resposta.
+pub fn preparar_video() {
+    #[cfg(windows)]
+    sync_cpu_usage();
+    get_hwcodec_config();
 }
 
 fn get_hwcodec_config() {

@@ -194,6 +194,10 @@ impl<T: InvokeUiSession> Remote<T> {
         } else {
             ConnType::default()
         };
+        if conn_type == ConnType::DEFAULT_CONN || conn_type == ConnType::VIEW_CAMERA {
+            // Infosolut: adianta durante a ligação o que a primeira imagem esperaria (até 58 ms medidos em 30/12/2026).
+            std::thread::spawn(client::preparar_video);
+        }
 
         match Client::start(
             &self.handler.get_id(),
