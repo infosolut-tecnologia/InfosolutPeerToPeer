@@ -452,6 +452,7 @@ impl DerefMut for CapturerInfo {
 fn get_capturer_monitor(
     current: usize,
     portable_service_running: bool,
+    tamanho_conhecido: impl FnOnce(usize, usize),
 ) -> ResultType<CapturerInfo> {
     #[cfg(target_os = "linux")]
     {
@@ -525,6 +526,7 @@ fn get_capturer_monitor(
             log::info!("In privacy mode, the peer side cannot watch the screen");
         }
     }
+    tamanho_conhecido(width, height);
     let capturer = create_capturer(
         capturer_privacy_mode_id,
         display,
@@ -587,9 +589,12 @@ fn get_capturer(
     source: VideoSource,
     current: usize,
     portable_service_running: bool,
+    tamanho_conhecido: impl FnOnce(usize, usize),
 ) -> ResultType<CapturerInfo> {
     match source {
-        VideoSource::Monitor => get_capturer_monitor(current, portable_service_running),
+        VideoSource::Monitor => {
+            get_capturer_monitor(current, portable_service_running, tamanho_conhecido)
+        }
         VideoSource::Camera => get_capturer_camera(current),
     }
 }
@@ -630,7 +635,18 @@ fn run(vs: VideoService) -> ResultType<()> {
     let dxgi_recovery_state = vs.dxgi_recovery_state.clone();
     let sp = vs.sp;
     let abertura = Instant::now();
-    let mut c = get_capturer(vs.source, display_idx, last_portable_service_running)?;
+    let mut adiantado = Adiantado::default();
+    let mut c = get_capturer(
+        vs.source,
+        display_idx,
+        last_portable_service_running,
+        |_width, _height| {
+            #[cfg(windows)]
+            if !last_portable_service_running {
+                adiantado.abrir(_width, _height);
+            }
+        },
+    )?;
     let captura_criada = abertura.elapsed();
     #[cfg(windows)]
     // ACCESS_LOST marks the next successful capturer creation as a recovery. This timestamp is
@@ -661,7 +677,9 @@ fn run(vs: VideoService) -> ResultType<()> {
     let client_record = video_qos.record();
     drop(video_qos);
     let (mut encoder, encoder_cfg, codec_format, use_i444, recorder) = match setup_encoder(
-        &c,
+        &mut c,
+        &mut adiantado,
+        spf,
         sp.name(),
         quality,
         client_record,
@@ -681,7 +699,9 @@ fn run(vs: VideoService) -> ResultType<()> {
                 keyframe_interval: None,
             }));
             setup_encoder(
-                &c,
+                &mut c,
+                &mut adiantado,
+                spf,
                 sp.name(),
                 quality,
                 client_record,
@@ -692,7 +712,9 @@ fn run(vs: VideoService) -> ResultType<()> {
             )?
         }
     };
-    let codificador_criado = abertura.elapsed();
+    let codificador_criado = adiantado
+        .codificador_pronto
+        .map_or_else(|| abertura.elapsed(), |t| t - abertura);
     #[cfg(feature = "vram")]
     c.set_output_texture(encoder.input_texture());
     #[cfg(target_os = "android")]
@@ -732,7 +754,7 @@ fn run(vs: VideoService) -> ResultType<()> {
     let repeat_encode_max = 10;
     let mut encode_fail_counter = 0;
     let mut first_frame = true;
-    let mut leituras_vazias = 0;
+    let mut leituras_vazias = adiantado.leituras_vazias;
     // Set once the encoder emits its first packet; until then it may legitimately return nothing.
     let mut encoder_warmed_up = false;
     let capture_width = c.width;
@@ -819,7 +841,21 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         let time = now - start;
         let ms = (time.as_secs() * 1000 + time.subsec_millis() as u64) as i64;
-        let res = match c.frame(spf) {
+        // Só aqui, depois das conferências acima: se algo mudou na abertura, a tela adiantada nem é usada.
+        #[cfg(windows)]
+        let tela = adiantado.tela.take();
+        #[cfg(windows)]
+        let tela_lida = tela.as_ref().map(|t| t.quando - abertura);
+        #[cfg(not(windows))]
+        let tela_lida: Option<Duration> = None;
+        #[cfg(windows)]
+        let leitura = match &tela {
+            Some(t) => Ok(t.frame()),
+            None => c.frame(spf),
+        };
+        #[cfg(not(windows))]
+        let leitura = c.frame(spf);
+        let res = match leitura {
             Ok(frame) => {
                 repeat_encode_counter = 0;
                 if frame.valid() {
@@ -871,7 +907,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                     }
 
                     let primeira = first_frame;
-                    let tela_lida = abertura.elapsed();
+                    let adiantada = tela_lida.is_some();
+                    let tela_lida = tela_lida.unwrap_or_else(|| abertura.elapsed());
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
                     let convertida = abertura.elapsed();
                     static_refresh.on_frame(&frame);
@@ -890,9 +927,10 @@ fn run(vs: VideoService) -> ResultType<()> {
                     )?;
                     if primeira {
                         log::info!(
-                            "first image, since the service woke up: capturer {} ms, encoder {} ms, screen read {} ms ({leituras_vazias} empty), converted {} ms, encoded {} ms",
+                            "first image, since the service woke up: capturer {} ms, encoder {} ms (early: {}), screen read {} ms ({leituras_vazias} empty, early: {adiantada}), converted {} ms, encoded {} ms",
                             captura_criada.as_millis(),
                             codificador_criado.as_millis(),
+                            adiantado.codificador_pronto.is_some(),
                             tela_lida.as_millis(),
                             convertida.as_millis(),
                             abertura.elapsed().as_millis()
@@ -1062,6 +1100,55 @@ fn run(vs: VideoService) -> ResultType<()> {
     Ok(())
 }
 
+/// Infosolut: o que ficou pronto antes da hora na abertura. Ver `adiantado.rs`; fora do Windows fica sempre vazio.
+#[derive(Default)]
+struct Adiantado {
+    #[cfg(windows)]
+    codificador: Option<super::adiantado::CodificadorAdiantado>,
+    #[cfg(windows)]
+    tela: Option<super::adiantado::TelaAdiantada>,
+    leituras_vazias: usize,
+    codificador_pronto: Option<Instant>,
+}
+
+#[cfg(windows)]
+impl Adiantado {
+    fn abrir(&mut self, width: usize, height: usize) {
+        let mut video_qos = VIDEO_QOS.lock().unwrap();
+        let quality = video_qos.ratio();
+        let gravando = video_qos.record()
+            || config::option2bool(
+                "allow-auto-record-incoming",
+                &Config::get_option("allow-auto-record-incoming"),
+            );
+        drop(video_qos);
+        self.codificador =
+            super::adiantado::CodificadorAdiantado::abrir(width, height, quality, gravando);
+    }
+
+    /// O codificador adiantado, se servir. Enquanto ele termina de abrir, lê a tela.
+    fn pegar(
+        &mut self,
+        c: &mut CapturerInfo,
+        espera: Duration,
+        encoder_cfg: &EncoderCfg,
+        i444: bool,
+    ) -> Option<Encoder> {
+        let codificador = self.codificador.take()?;
+        if !codificador.serve(encoder_cfg, i444) {
+            log::info!("the encoder opened early does not fit, open another");
+            return None;
+        }
+        (self.tela, self.leituras_vazias) =
+            super::adiantado::TelaAdiantada::ler(c.capturer.as_mut(), espera, || {
+                codificador.pronto()
+            });
+        let (encoder, quando) = codificador.pegar()?;
+        self.codificador_pronto = Some(quando);
+        Some(encoder)
+    }
+}
+
 struct Raii {
     display_idx: usize,
     name: String,
@@ -1095,7 +1182,9 @@ impl Drop for Raii {
 }
 
 fn setup_encoder(
-    c: &CapturerInfo,
+    c: &mut CapturerInfo,
+    _adiantado: &mut Adiantado,
+    _spf: Duration,
     name: String,
     quality: f32,
     client_record: bool,
@@ -1111,7 +1200,7 @@ fn setup_encoder(
     Arc<Mutex<Option<Recorder>>>,
 )> {
     let encoder_cfg = get_encoder_config(
-        &c,
+        c,
         name.to_string(),
         quality,
         client_record || record_incoming,
@@ -1122,8 +1211,19 @@ fn setup_encoder(
     let codec_format = Encoder::negotiated_codec();
     let recorder = get_recorder(record_incoming, display_idx, source == VideoSource::Camera);
     let use_i444 = Encoder::use_i444(&encoder_cfg);
-    let encoder = Encoder::new(encoder_cfg.clone(), use_i444)?;
+    #[cfg(windows)]
+    let pronto = _adiantado.pegar(c, _spf, &encoder_cfg, use_i444);
+    #[cfg(not(windows))]
+    let pronto = None;
+    let encoder = match pronto {
+        Some(encoder) => encoder,
+        None => Encoder::new(encoder_cfg.clone(), use_i444)?,
+    };
     Ok((encoder, encoder_cfg, codec_format, use_i444, recorder))
+}
+
+pub(super) fn keyframe_interval(record: bool) -> Option<usize> {
+    record.then_some(240)
 }
 
 fn get_encoder_config(
@@ -1142,7 +1242,7 @@ fn get_encoder_config(
     #[cfg(feature = "vram")]
     Encoder::update(scrap::codec::EncodingUpdate::Check);
     // https://www.wowza.com/community/t/the-correct-keyframe-interval-in-obs-studio/95162
-    let keyframe_interval = if record { Some(240) } else { None };
+    let keyframe_interval = keyframe_interval(record);
     let negotiated_codec = Encoder::negotiated_codec();
     match negotiated_codec {
         CodecFormat::H264 | CodecFormat::H265 => {

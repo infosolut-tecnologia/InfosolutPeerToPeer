@@ -968,6 +968,16 @@ pub fn base_bitrate(width: u32, height: u32) -> u32 {
     }
 }
 
+/// Infosolut: linhas de execução da primeira imagem, a mais pesada de todas. Com 4 processadores ou mais e memória
+/// livre, usa pelo menos 2; nos outros casos fica o número de sempre.
+pub fn linhas_da_primeira_imagem(processadores: usize, livre_mb: u64, sempre: usize) -> usize {
+    if processadores >= 4 && livre_mb >= 512 {
+        sempre.max(2)
+    } else {
+        sempre
+    }
+}
+
 pub fn codec_thread_num(limit: usize) -> usize {
     let max: usize = num_cpus::get();
     let mut res;

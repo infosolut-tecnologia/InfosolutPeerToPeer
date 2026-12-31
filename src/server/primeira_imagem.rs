@@ -54,6 +54,25 @@ impl PrimeiraImagem {
     }
 }
 
+/// O que decide se o vídeo já pode acordar, antes da resposta do acesso.
+#[cfg(any(windows, test))]
+pub struct Entrada {
+    /// Senha certa ou o "sim" da pessoa, e o segundo fator, quando houver. Só `Connection::authorized` diz isso.
+    pub aceita: bool,
+    /// Acesso à tela; arquivos, terminal, câmera e túnel não têm vídeo.
+    pub tela: bool,
+    pub inscrita: bool,
+    /// Modo de privacidade ligado ou pedido: a captura depende de como ele liga.
+    pub privacidade: bool,
+}
+
+#[cfg(any(windows, test))]
+impl Entrada {
+    pub fn pode_adiantar_video(&self) -> bool {
+        self.aceita && self.tela && !self.inscrita && !self.privacidade
+    }
+}
+
 /// Logo depois de criada, a captura do Windows costuma devolver um quadro vazio e a tela de verdade em poucos
 /// milissegundos. Diz se vale ler de novo já, em vez de esperar a próxima volta (66 ms). Passado esse tempo, segue
 /// a contagem de sempre até a troca para GDI.
@@ -99,6 +118,42 @@ mod tests {
         assert!(!ler_de_novo_ja(true, false, MS(66), MS(66)));
         assert!(!ler_de_novo_ja(false, false, MS(3), MS(66)));
         assert!(!ler_de_novo_ja(true, true, MS(3), MS(66)));
+    }
+
+    #[test]
+    fn video_so_adianta_com_o_acesso_aceito() {
+        for caso in 0..16 {
+            let [aceita, tela, inscrita, privacidade] = [1, 2, 4, 8].map(|bit| caso & bit != 0);
+            let entrada = Entrada {
+                aceita,
+                tela,
+                inscrita,
+                privacidade,
+            };
+            assert_eq!(entrada.pode_adiantar_video(), caso == 3, "caso {caso}");
+        }
+    }
+
+    /// Senha errada, espera do "sim" e segundo fator pendente saem antes de `authorized = true`; o vídeo só pode ser
+    /// adiantado depois dessa linha. Quebra se uma atualização do programa oficial mudar essa ordem.
+    #[test]
+    fn video_so_e_chamado_depois_do_aceite() {
+        let fonte = include_str!("connection.rs");
+        let fonte = &fonte[..fonte.find("\nmod test {").unwrap()];
+        let unica = |trecho: &str| {
+            let achados: Vec<_> = fonte.match_indices(trecho).map(|(i, _)| i).collect();
+            assert_eq!(achados.len(), 1, "{trecho}");
+            achados[0]
+        };
+        let inicio = unica("async fn send_logon_response_and_keep_alive(");
+        let segundo_fator = unica("self.awaiting_2fa = true;");
+        let aceite = unica("authorized = true;");
+        let adianta = unica("self.adiantar_video()");
+        let fim = unica("fn try_sub_camera_displays(");
+        assert!(inicio < segundo_fator && segundo_fator < aceite);
+        assert!(aceite < adianta && adianta < fim);
+        unica("self.inscrever_video(tela, true)");
+        unica("aceita: self.authorized,");
     }
 
     #[test]

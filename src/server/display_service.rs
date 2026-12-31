@@ -966,6 +966,20 @@ pub fn get_primary_2(all: &Vec<Display>) -> usize {
     all.iter().position(|d| d.is_primary()).unwrap_or(0)
 }
 
+/// Infosolut: a tela que o acesso vai abrir, só consultando. `None` se não houver monitor de verdade: aí quem trata é
+/// `update_get_sync_displays_on_login`, que pode ligar a tela virtual.
+#[cfg(windows)]
+pub(super) fn tela_principal_pronta() -> Option<usize> {
+    let displays = Display::all().ok()?;
+    if no_displays(&displays) {
+        return None;
+    }
+    Some(normalize_primary_display_idx(
+        get_primary_2(&displays),
+        displays.len(),
+    ))
+}
+
 #[inline]
 #[cfg(windows)]
 fn no_displays(displays: &Vec<Display>) -> bool {

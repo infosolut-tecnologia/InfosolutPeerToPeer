@@ -5,10 +5,11 @@
 
 use hbb_common::anyhow::{anyhow, Context};
 use hbb_common::log;
+use hbb_common::sysinfo::System;
 use hbb_common::ResultType;
 use base::message_proto::{Chroma, EncodedVideoFrame, EncodedVideoFrames, VideoFrame};
 
-use crate::codec::{base_bitrate, codec_thread_num, EncoderApi};
+use crate::codec::{base_bitrate, codec_thread_num, linhas_da_primeira_imagem, EncoderApi};
 use crate::{EncodeInput, EncodeYuvFormat, GoogleImage, Pixfmt, STRIDE_ALIGN};
 
 use super::vpx::{vp8e_enc_control_id::*, vpx_codec_err_t::*, *};
@@ -50,6 +51,9 @@ pub struct VpxEncoder {
     id: VpxVideoCodecId,
     i444: bool,
     yuvfmt: EncodeYuvFormat,
+    /// Infosolut: linhas de execução a usar depois da primeira imagem.
+    linhas_depois: Option<u32>,
+    primeira_saiu: bool,
 }
 
 pub struct VpxDecoder {
@@ -169,20 +173,40 @@ impl EncoderApi for VpxEncoder {
                     call_vpx!(vpx_codec_control_(&mut ctx, VP8E_SET_CPUUSED as _, 12,));
                 }
 
-                Ok(Self {
+                let mut encoder = Self {
                     ctx,
                     width: config.width as _,
                     height: config.height as _,
                     id: config.codec,
                     i444,
                     yuvfmt: Self::get_yuvfmt(config.width, config.height, i444),
-                })
+                    linhas_depois: None,
+                    primeira_saiu: false,
+                };
+                if config.codec == VpxVideoCodecId::VP9 {
+                    let mut s = System::new();
+                    s.refresh_memory();
+                    encoder.primeira_com(linhas_da_primeira_imagem(
+                        num_cpus::get(),
+                        s.available_memory() / 1024 / 1024,
+                        c.g_threads as _,
+                    ) as _);
+                }
+                Ok(encoder)
             }
             _ => Err(anyhow!("encoder type mismatch")),
         }
     }
 
     fn encode_to_message(&mut self, input: EncodeInput, ms: i64) -> ResultType<VideoFrame> {
+        // Aqui, e não logo depois da primeira, para não atrasar o envio dela.
+        if self.primeira_saiu {
+            if let Some(linhas) = self.linhas_depois.take() {
+                if let Err(e) = self.set_linhas(linhas) {
+                    log::warn!("Failed to restore the encoder threads: {e}");
+                }
+            }
+        }
         let mut frames = Vec::new();
         for ref frame in self
             .encode(ms, input.yuv()?, STRIDE_ALIGN)
@@ -196,6 +220,7 @@ impl EncoderApi for VpxEncoder {
 
         // to-do: flush periodically, e.g. 1 second
         if frames.len() > 0 {
+            self.primeira_saiu = true;
             Ok(VpxEncoder::create_video_frame(self.id, frames))
         } else {
             Err(VpxNoOutput.into())
@@ -242,6 +267,32 @@ impl EncoderApi for VpxEncoder {
 }
 
 impl VpxEncoder {
+    pub fn linhas(&self) -> u32 {
+        unsafe { (*self.ctx.config.enc).g_threads }
+    }
+
+    fn set_linhas(&mut self, linhas: u32) -> ResultType<()> {
+        let mut c = unsafe { *self.ctx.config.enc.to_owned() };
+        c.g_threads = linhas;
+        call_vpx!(vpx_codec_enc_config_set(&mut self.ctx, &c));
+        Ok(())
+    }
+
+    /// Infosolut: codifica a primeira imagem com esse número de linhas de execução e depois volta ao de agora.
+    pub fn primeira_com(&mut self, linhas: u32) {
+        let sempre = self.linhas();
+        if linhas == sempre {
+            return;
+        }
+        match self.set_linhas(linhas) {
+            Ok(()) => {
+                log::info!("first image with {linhas} encoder threads, then {sempre}");
+                self.linhas_depois = Some(sempre);
+            }
+            Err(e) => log::warn!("Failed to set the encoder threads: {e}"),
+        }
+    }
+
     pub fn encode<'a>(&'a mut self, pts: i64, data: &[u8], stride_align: usize) -> Result<EncodeFrames<'a>> {
         let bpp = if self.i444 { 24 } else { 12 };
         if data.len() < self.width * self.height * bpp / 8 {
@@ -397,7 +448,7 @@ pub struct EncodeFrame<'a> {
     pub pts: i64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VpxEncoderConfig {
     /// The width (in pixels).
     pub width: c_uint,

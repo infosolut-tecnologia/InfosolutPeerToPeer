@@ -19,6 +19,11 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
   - primeira imagem sem disputa nem espera fixa no computador acessado: a janela de quem está conectado abre depois
     dela, o serviço de vídeo acorda na hora e o log mostra o tempo de cada etapa (`src/server/primeira_imagem.rs`,
     `src/server/service.rs`, `src/server/connection.rs`, `src/server/video_service.rs`, `src/client.rs`);
+  - primeira imagem adiantada no Windows: o vídeo acorda assim que o acesso é aceito, nunca antes; o codificador abre
+    enquanto a tela é lida; com 4 processadores ou mais, a primeira imagem usa pelo menos 2 linhas de execução e as
+    seguintes voltam ao número de sempre. O que falhar no adiantado cai no caminho oficial (`src/server/adiantado.rs`,
+    `src/server/connection.rs`, `src/server/video_service.rs`, `libs/scrap/src/common/vpxcodec.rs`,
+    `libs/scrap/src/common/codec.rs`);
   - com o programa já aberto, o clique do navegador é entregue antes de carregar a `librustdesk.dll`; opção
     `--escondido`, que deixa o programa carregado e sem janela (`flutter/windows/runner/main.cpp`,
     `flutter/lib/main.dart`, `flutter/lib/common.dart`, `src/core_main.rs`);

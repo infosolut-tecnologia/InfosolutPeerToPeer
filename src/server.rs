@@ -76,6 +76,8 @@ pub(crate) mod port_forward_mux;
 pub mod display_service;
 #[cfg(windows)]
 pub mod portable_service;
+#[cfg(windows)]
+mod adiantado;
 mod primeira_imagem;
 mod service;
 mod video_qos;

@@ -2050,6 +2050,10 @@ impl Connection<'_> {
             self.tx_from_authed.clone(),
             self.lr.clone(),
         ));
+        #[cfg(windows)]
+        let tela_adiantada = self.adiantar_video();
+        #[cfg(not(windows))]
+        let tela_adiantada: Option<usize> = None;
         self.session_last_recv_time = SESSIONS
             .lock()
             .unwrap()
@@ -2284,7 +2288,9 @@ impl Connection<'_> {
             pi.encoding = Some(supported_encoding).into();
             let select_screen_msg = super::display_service::is_inited_msg();
 
-            try_activate_screen();
+            if tela_adiantada.is_none() {
+                try_activate_screen();
+            }
 
             let displays_on_login = match select_screen_msg {
                 Some(msg_out) => {
@@ -2335,6 +2341,12 @@ impl Connection<'_> {
                 }
             }
             self.on_remote_authorized();
+        }
+        #[cfg(windows)]
+        if let Some(tela) = tela_adiantada {
+            if !sub_service || wait_session_id_confirm || tela != self.display_idx {
+                self.inscrever_video(tela, false);
+            }
         }
         if !self.enroll_trusted_device(&mut res).await {
             return false;
@@ -2446,29 +2458,69 @@ impl Connection<'_> {
         }
     }
 
+    /// Infosolut: acorda só o vídeo assim que o acesso é aceito, enquanto a resposta ainda é montada; cursor, som e o
+    /// resto entram no fim, em `try_sub_monitor_services`. A imagem não passa à frente da resposta: quem envia as duas
+    /// é esta mesma tarefa. Devolve a tela inscrita.
+    #[cfg(windows)]
+    fn adiantar_video(&self) -> Option<usize> {
+        let entrada = super::primeira_imagem::Entrada {
+            aceita: self.authorized,
+            tela: self.is_remote(),
+            inscrita: self.services_subed,
+            privacidade: privacy_mode::is_in_privacy_mode()
+                || self.options_in_login.as_ref().map_or(false, |o| {
+                    o.privacy_mode.enum_value() == Ok(BoolOption::Yes)
+                }),
+        };
+        if !entrada.pode_adiantar_video() || self.windows_sessions_to_confirm().is_some() {
+            return None;
+        }
+        let tela = super::display_service::tela_principal_pronta()?;
+        try_activate_screen();
+        self.update_codec_on_login();
+        self.inscrever_video(tela, true);
+        log::info!("#{} video woken before the login response", self.inner.id());
+        Some(tela)
+    }
+
+    #[cfg(windows)]
+    fn inscrever_video(&self, tela: usize, inscrever: bool) {
+        if let Some(s) = self.server.upgrade() {
+            let mut s = s.write().unwrap();
+            if inscrever {
+                s.try_add_monitor_service(tela);
+            }
+            let nome = video_service::get_service_name(VideoSource::Monitor, tela);
+            s.subscribe(&nome, self.inner.clone(), inscrever);
+        }
+    }
+
+    #[cfg(windows)]
+    fn windows_sessions_to_confirm(&self) -> Option<WindowsSessions> {
+        let sessions = crate::platform::get_available_sessions(true);
+        let current_sid = crate::platform::get_current_process_session_id()?;
+        (crate::platform::is_installed()
+            && crate::platform::is_share_rdp()
+            && raii::AuthedConnID::non_port_forward_conn_count() == 1
+            && sessions.len() > 1
+            && sessions.iter().any(|e| e.sid == current_sid)
+            && get_version_number(&self.lr.version) >= get_version_number("1.2.4"))
+        .then(|| WindowsSessions {
+            sessions,
+            current_sid,
+            ..Default::default()
+        })
+    }
+
     #[cfg(windows)]
     fn handle_windows_specific_session(
         &mut self,
         pi: &mut PeerInfo,
         wait_session_id_confirm: &mut bool,
     ) {
-        let sessions = crate::platform::get_available_sessions(true);
-        if let Some(current_sid) = crate::platform::get_current_process_session_id() {
-            if crate::platform::is_installed()
-                && crate::platform::is_share_rdp()
-                && raii::AuthedConnID::non_port_forward_conn_count() == 1
-                && sessions.len() > 1
-                && sessions.iter().any(|e| e.sid == current_sid)
-                && get_version_number(&self.lr.version) >= get_version_number("1.2.4")
-            {
-                pi.windows_sessions = Some(WindowsSessions {
-                    sessions,
-                    current_sid,
-                    ..Default::default()
-                })
-                .into();
-                *wait_session_id_confirm = true;
-            }
+        if let Some(sessions) = self.windows_sessions_to_confirm() {
+            pi.windows_sessions = Some(sessions).into();
+            *wait_session_id_confirm = true;
         }
     }
 
