@@ -65,8 +65,8 @@ Sempre de uma **etiqueta** oficial, nunca de um commit do `master`. Exemplo da 1
 7. `git submodule update --init --recursive`, compilar com os testes, testar num PC nosso e atualizar esta seção.
 8. Só então: assinar, etiqueta `p2p-<número>`, publicar o código antes do instalador, agente novo e todos os links.
 
-Teste mínimo: abrir, conectar direto e pelo relay, técnico em VPN, Ctrl+Alt+Del, Server Core, travar ao fechar e ao
-cair a rede, copiar arquivo, dois monitores, som, atualizar por cima da versão anterior sem perder ID nem senha.
+Teste mínimo: abrir, conectar direto e pelo relay, técnico em VPN, Ctrl+Alt+Del, Server Core, fechar e cair a rede
+sem travar o Windows, copiar arquivo, dois monitores, som, atualizar por cima da versão anterior sem perder ID nem senha.
 
 ## Assinatura
 
