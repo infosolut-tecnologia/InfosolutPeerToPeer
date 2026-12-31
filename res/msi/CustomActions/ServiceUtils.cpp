@@ -49,6 +49,17 @@ bool MyCreateServiceW(LPCWSTR serviceName, LPCWSTR displayName, LPCWSTR binaryPa
         WcaLog(LOGMSG_STANDARD, "Service installed successfully\n");
     }
 
+    // Infosolut: Windows restarts the service after a crash. A requested stop (net stop) stays stopped.
+    SC_ACTION restarts[] = { { SC_ACTION_RESTART, 5000 }, { SC_ACTION_RESTART, 30000 }, { SC_ACTION_RESTART, 60000 } };
+    SERVICE_FAILURE_ACTIONSW recovery = {};
+    recovery.dwResetPeriod = 86400;
+    recovery.cActions = 3;
+    recovery.lpsaActions = restarts;
+    if (!ChangeServiceConfig2W(schService, SERVICE_CONFIG_FAILURE_ACTIONS, &recovery))
+    {
+        WcaLog(LOGMSG_STANDARD, "Set service recovery failed (%d)\n", GetLastError());
+    }
+
     CloseServiceHandle(schService);
     CloseServiceHandle(schSCManager);
     return true;
