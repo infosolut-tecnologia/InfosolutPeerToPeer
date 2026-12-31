@@ -10,10 +10,10 @@ use hbb_common::{
 use std::{future::Future, pin::pin};
 
 /// Quanto a direta corre sozinha antes de pedirmos a passagem. Na mesma rede ela liga em 1 a 25 ms; com folga, a
-/// passagem nem é pedida. Para fora, a passagem ainda gasta duas idas e voltas até o outro lado e a direta só uma:
-/// 50 ms bastam para a direta ganhar sempre que ela funciona.
+/// passagem nem é pedida. Para fora, 20 ms (decisão do Erick, 31/12/2026): a tela abre cerca de 30 ms antes, e quase
+/// todo acesso vai pelo nosso servidor. Com ele fora do ar, a direta continua valendo.
 pub fn dianteira(is_local: bool) -> Duration {
-    Duration::from_millis(if is_local { 300 } else { 50 })
+    Duration::from_millis(if is_local { 300 } else { 20 })
 }
 
 /// Devolve o resultado da direta e, se a passagem foi usada, o dela. Direta `Ok` = passagem abandonada; direta `Err` =
@@ -54,7 +54,7 @@ mod tests {
     fn erro<T>(t: &'static str) -> ResultType<T> {
         Err(anyhow!(t))
     }
-    const FORA: Duration = Duration::from_millis(50);
+    const FORA: Duration = Duration::from_millis(20);
 
     // O caso do SRV-HOST2: a direta gasta 1 s para desistir e a passagem liga em 15 ms.
     #[tokio::test]
