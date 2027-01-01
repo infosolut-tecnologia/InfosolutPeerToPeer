@@ -75,7 +75,7 @@ Sempre de uma **etiqueta** oficial, nunca de um commit do `master`. Exemplo da 1
 8. Só então: assinar, etiqueta `p2p-<número>`, publicar o código antes do instalador, agente novo e todos os links.
 
 Teste mínimo: abrir, conectar direto e pelo relay, técnico em VPN, Ctrl+Alt+Del, Server Core, fechar e cair a rede
-sem travar o Windows, copiar arquivo, dois monitores, som, atualizar por cima da versão anterior sem perder ID nem senha.
+sem travar o Windows (com “Bloquear após o fim da sessão” marcado, trava), copiar arquivo, dois monitores, som, atualizar por cima da versão anterior sem perder ID nem senha.
 
 ## Assinatura
 

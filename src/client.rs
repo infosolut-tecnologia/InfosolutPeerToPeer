@@ -2995,6 +2995,11 @@ impl LoginConfigHandler {
         let config = self.load_config();
         self.remember = !config.password.is_empty();
         self.config = config;
+        // Infosolut: "Bloquear após o fim da sessão" começa desmarcada a cada acesso; só trava quem marcar neste.
+        if conn_type == ConnType::DEFAULT_CONN && self.config.lock_after_session_end.v {
+            self.config.lock_after_session_end.v = false;
+            self.config.store(&self.id);
+        }
 
         let conn_token = conn_token
             .map(|x| serde_json::from_str::<ConnToken>(&x).ok())
