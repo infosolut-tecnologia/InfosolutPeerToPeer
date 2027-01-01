@@ -31,6 +31,8 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
     autorizado; o agente o procura para avisar o fim do acesso (`flutter/lib/models/server_model.dart`);
   - ícone próprio (monitor), gerado por `res/infosolut/gerar_icones.go` a partir de
     `res/infosolut/icone.svg`;
+  - registro no servidor a cada 7 s em vez de 16 s (modo UDP), para o roteador no caminho não esquecer a ligação
+    parada e o primeiro acesso não esperar o registro seguinte (`src/rendezvous_mediator.rs`);
   - compilação para Windows x64 em `.github/workflows/infosolut-windows.yml` e para Linux x86_64
     (.deb e .rpm, pacote/serviço/executável `infosolutpeertopeer`, sem captura DRM) em
     `.github/workflows/infosolut-linux.yml` + `res/infosolut/linux/empacotar.sh`.

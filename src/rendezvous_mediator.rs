@@ -41,6 +41,10 @@ type Message = RendezvousMessage;
 
 const FAST_RETRY_TIMEOUT: u64 = 3_000;
 
+// Há roteador que esquece a ligação UDP parada em uns 10 s, e o pedido de acesso não chegava mais (medido: passa até
+// 7,4 s parado, falha com 12 s). O aviso de 1 em 1 s soma até 1 s: 6 s aqui é um registro a cada 7 s (o oficial, 15, dá 16).
+const REGISTRO_MS: i64 = 6_000;
+
 fn connection_meta(
     control_permissions: Option<ControlPermissions>,
     controlled_context: Option<ControlledContext>,
@@ -493,7 +497,7 @@ impl RendezvousMediator {
                         continue;
                     }
                     let now = Some(Instant::now());
-                    let expired = last_register_resp.map(|x| x.elapsed().as_millis() as i64 >= REG_INTERVAL).unwrap_or(true);
+                    let expired = last_register_resp.map(|x| x.elapsed().as_millis() as i64 >= REGISTRO_MS).unwrap_or(true);
                     let timeout = last_register_sent.map(|x| x.elapsed().as_millis() as i64 >= reg_timeout).unwrap_or(false);
                     // temporarily disable exponential backoff for android before we add wakeup trigger to force connect in android
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
