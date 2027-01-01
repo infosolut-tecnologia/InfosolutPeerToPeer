@@ -111,7 +111,7 @@ void main() {
     entra(1, autorizado: false);
     expect(await tituloAgora(), 'InfosolutPeerToPeer - Connection Manager');
     trocaAba(1);
-    expect(await tituloAgora(), 'peer1 - InfosolutPeerToPeer');
+    expect(await tituloAgora(), 'InfosolutPeerToPeer - Connection Manager');
     entra(1, autorizado: true);
     expect(await tituloAgora(), kTituloAcessoAtivo);
   });
@@ -120,7 +120,7 @@ void main() {
     entra(1, autorizado: false);
     trocaAba(1);
     sai(1);
-    expect(await tituloAgora(), 'peer1 - InfosolutPeerToPeer');
+    expect(await tituloAgora(), 'InfosolutPeerToPeer - Connection Manager');
   });
 
   for (final arquivos in [false, true]) {
@@ -135,7 +135,7 @@ void main() {
       sai(1);
       expect(await tituloAgora(), kTituloAcessoAtivo);
       sai(2);
-      expect(await tituloAgora(), 'peer2 - InfosolutPeerToPeer');
+      expect(await tituloAgora(), 'InfosolutPeerToPeer - Connection Manager');
     });
   }
 
@@ -144,7 +144,7 @@ void main() {
     trocaAba(1);
     sai(1, fecha: false);
     expect(gFFI.serverModel.clients.length, 1);
-    expect(await tituloAgora(), 'peer1 - InfosolutPeerToPeer');
+    expect(await tituloAgora(), 'InfosolutPeerToPeer - Connection Manager');
   });
 
   test('autorizado sai e fica só um pedido sem autorização: volta', () async {
@@ -153,7 +153,7 @@ void main() {
     trocaAba(2);
     expect(await tituloAgora(), kTituloAcessoAtivo);
     sai(1);
-    expect(await tituloAgora(), 'peer2 - InfosolutPeerToPeer');
+    expect(await tituloAgora(), 'InfosolutPeerToPeer - Connection Manager');
   });
 
   test('fora da janela de quem está conectado o título não é tocado', () async {

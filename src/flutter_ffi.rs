@@ -2282,6 +2282,11 @@ pub fn cm_close_connection(conn_id: i32) {
 /// The CM window closed. On Linux that is ambiguous - a logout closes it the same way a person
 /// does - so it ends the session without the no-retry reason; elsewhere it is a plain close.
 pub fn cm_close_connection_window(conn_id: i32) {
+    // Infosolut: o Windows está desligando ou reiniciando; ninguém encerrou o acesso, e a outra ponta pode voltar.
+    #[cfg(target_os = "windows")]
+    if crate::platform::windows::desligando() {
+        return crate::ui_cm_interface::close_window(conn_id);
+    }
     #[cfg(target_os = "linux")]
     crate::ui_cm_interface::close_window(conn_id);
     #[cfg(all(not(target_os = "linux"), not(target_os = "ios")))]

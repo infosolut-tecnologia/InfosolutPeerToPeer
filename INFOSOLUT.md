@@ -33,6 +33,13 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
     `res/infosolut/icone.svg`;
   - registro no servidor a cada 7 s em vez de 16 s (modo UDP), para o roteador no caminho não esquecer a ligação
     parada e o primeiro acesso não esperar o registro seguinte (`src/rendezvous_mediator.rs`);
+  - a janela que já tinha entrado volta sozinha quando o outro computador reinicia ou alguém fica sem internet, por
+    até 15 minutos depois de cada queda; não insiste se o acesso foi encerrado ou recusado (`src/client/volta.rs`,
+    usado em `msgbox` de `src/ui_session_interface.rs`; tela em `flutter/lib/models/model.dart`);
+  - no Windows acessado, a janela de quem está conectado fechada pelo desligamento não conta como encerrada pela pessoa
+    (`src/flutter_ffi.rs`, `src/platform/windows.rs`);
+  - título da janela de arquivos em português, e o da janela de quem está conectado sem o ID de quem acessou
+    (`flutter/lib/common.dart`, `flutter/lib/models/server_model.dart`);
   - compilação para Windows x64 em `.github/workflows/infosolut-windows.yml` e para Linux x86_64
     (.deb e .rpm, pacote/serviço/executável `infosolutpeertopeer`, sem captura DRM) em
     `.github/workflows/infosolut-linux.yml` + `res/infosolut/linux/empacotar.sh`.

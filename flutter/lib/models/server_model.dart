@@ -56,14 +56,13 @@ class ServerModel with ChangeNotifier {
 
   Timer? cmHiddenTimer;
 
-  // Título do RustDesk (o da aba escolhida). O inicial é o de main.cpp; só o nome do programa não serve: por ele o
-  // clique do navegador acha a janela principal.
-  late String _tituloComum = "${getWindowName()} - Connection Manager";
+  // Sem o ID de quem acessou: aparece por instantes ao sair. Só o nome do programa não serve: por ele o clique do
+  // navegador acha a janela principal.
+  late final String _tituloComum = "${getWindowName()} - Connection Manager";
 
   /// Infosolut: o único lugar que decide o título da janela de quem está conectado.
-  void atualizarTituloCm({String? comum}) {
+  void atualizarTituloCm() {
     if (desktopType != DesktopType.cm) return;
-    if (comum != null) _tituloComum = comum;
     final ativo = _clients.any((c) => c.authorized && !c.disconnected);
     windowManager.setTitle(ativo ? kTituloAcessoAtivo : _tituloComum);
   }

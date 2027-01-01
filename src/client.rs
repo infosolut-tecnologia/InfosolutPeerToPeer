@@ -106,6 +106,7 @@ pub mod file_trait;
 pub mod helper;
 pub mod io_loop;
 mod liga_junto;
+pub mod volta;
 pub mod screenshot;
 
 pub const MILLI1: Duration = Duration::from_millis(1);
@@ -2890,6 +2891,7 @@ pub struct LoginConfigHandler {
     // Start time of the restart grace window. On Windows the peer may briefly
     // reconnect before the real reboot disconnect.
     restart_remote_device_at: Option<Instant>,
+    pub volta: volta::Volta,
     pub force_relay: bool,
     // force_relay minus the WebSocket transport. ws forces relay for classic punching but says
     // nothing about ICE, so every WebRTC decision keys off this: policy means Relay-only ICE,
@@ -4572,6 +4574,8 @@ pub fn handle_login_error(
     err: &str,
     interface: &impl Interface,
 ) -> bool {
+    // Infosolut: recusado. A janela não insiste mais.
+    lc.write().unwrap().volta.acabou();
     if err == LOGIN_MSG_PASSWORD_EMPTY {
         lc.write().unwrap().password = Default::default();
         interface.msgbox("input-password", "Password Required", "", "");

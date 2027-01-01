@@ -538,7 +538,8 @@ pub enum Data {
     /// session active. So the ambiguous case ends the session WITHOUT the no-retry reason and
     /// the peer is allowed to reconnect (landing on the greeter after a logout), while the
     /// explicit Disconnect button keeps sending `Close` and kicking for good.
-    #[cfg(target_os = "linux")]
+    /// Infosolut: also on Windows, only while the session is shutting down.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     CmWindowClosed,
     // --- DRM/KMS capture (opt-in `drm` feature) over the `_drm` service-scoped channel ---
     // All of the following are `cfg(all(linux, drm))`, so the drm-off IPC wire is byte-identical

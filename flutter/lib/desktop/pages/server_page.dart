@@ -63,9 +63,9 @@ class _DesktopServerPageState extends State<DesktopServerPage>
 
   @override
   void onWindowClose() {
-    // Other platforms keep the old behaviour exactly: the ambiguity this guards against is a
-    // Linux session logout, which closes every window in the session.
-    final byOperator = _cmClosedByOperator || !isLinux;
+    // The ambiguity this guards against is a Linux session logout, which closes every window in
+    // the session. Infosolut: and Windows shutting down, which cmCloseConnectionWindow checks.
+    final byOperator = _cmClosedByOperator || !(isLinux || isWindows);
     Future.wait([gFFI.serverModel.closeAll(byOperator: byOperator), gFFI.close()]).then((_) {
       if (isMacOS) {
         RdPlatformChannel.instance.terminate();
@@ -140,8 +140,6 @@ class ConnectionManagerState extends State<ConnectionManager>
               gFFI.chatModel.showChatPage(MessageKey(client.peerId, client.id));
             });
           }
-          gFFI.serverModel.atualizarTituloCm(
-              comum: getWindowNameWithId(client.peerId));
           gFFI.cmFileModel.updateCurrentClientId(client.id);
         }
       }

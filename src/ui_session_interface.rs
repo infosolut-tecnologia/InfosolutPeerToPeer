@@ -1309,6 +1309,23 @@ impl<T: InvokeUiSession> Session<T> {
         }
     }
 
+    /// Infosolut: a janela já tinha entrado e ainda está no prazo: avisa a tela para esperar e tentar de novo, no lugar
+    /// do erro. Os segundos da espera vão em `link`.
+    fn insistir(&self, erro: &str) -> bool {
+        if !cfg!(feature = "flutter") || self.is_port_forward() {
+            return false;
+        }
+        let agora = std::time::Instant::now();
+        let Some(espera) = self.lc.write().unwrap().volta.espera(erro, agora) else {
+            return false;
+        };
+        log::info!("Connection lost ({erro}), retrying in {espera:?}");
+        let segundos = espera.as_secs().to_string();
+        self.ui_handler
+            .msgbox("voltando", "Connection Error", crate::client::volta::TEXTO, &segundos, false);
+        true
+    }
+
     pub fn reconnect(&self, force_relay: bool) {
         // 1. If current session is connecting, do not reconnect.
         // 2. If the connection is established, send `Data::Close`.
@@ -1798,6 +1815,10 @@ impl<T: InvokeUiSession> Interface for Session<T> {
     }
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {
+        // Infosolut: toda queda passa por aqui, inclusive a do reinício pedido na própria janela.
+        if (title == "Connection Error" || msgtype.starts_with("restarting")) && self.insistir(text) {
+            return;
+        }
         let direct = self.lc.read().unwrap().direct;
         let received = self.lc.read().unwrap().received;
         let retry_for_relay = direct == Some(true) && !received;
@@ -1824,6 +1845,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         }
         if self.is_file_transfer() {
             if pi.username.is_empty() && pi.windows_sessions.sessions.is_empty() {
+                self.lc.write().unwrap().volta.acabou();
                 self.on_error("No active console user logged on, please connect and logon first.");
                 return;
             }
@@ -1836,6 +1858,10 @@ impl<T: InvokeUiSession> Interface for Session<T> {
                 } else {
                     "No displays"
                 };
+                // Infosolut: o Windows acabou de ligar e ainda não tem tela.
+                if self.insistir(msg) {
+                    return;
+                }
                 self.msgbox("error", "Error", msg, "");
                 return;
             }
@@ -1863,6 +1889,7 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         // Save recent peers, then push event to flutter. So flutter can refresh peer page.
         self.lc.write().unwrap().handle_peer_info(&pi);
         self.set_peer_info(&pi);
+        self.lc.write().unwrap().volta.entrou(std::time::Instant::now());
         if self.is_file_transfer() {
             self.close_success();
         } else if !self.is_port_forward() && !self.is_terminal() {

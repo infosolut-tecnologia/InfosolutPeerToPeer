@@ -892,6 +892,7 @@ class OverlayDialogManager {
       {bool clickMaskDismiss = false,
       bool showCancel = true,
       VoidCallback? onCancel,
+      String cancelText = 'Cancel',
       String? tag}) {
     if (tag == null) {
       tag = _tagCount.toString();
@@ -917,17 +918,18 @@ class OverlayDialogManager {
                   const SizedBox(height: 20),
                   Center(
                       child: Text(translate(text),
+                          textAlign: TextAlign.center,
                           style: const TextStyle(fontSize: 15))),
                   const SizedBox(height: 20),
                   Offstage(
                       offstage: !showCancel,
                       child: Center(
                           child: (isDesktop || isWebDesktop)
-                              ? dialogButton('Cancel', onPressed: cancel)
+                              ? dialogButton(cancelText, onPressed: cancel)
                               : TextButton(
                                   style: flatButtonStyle,
                                   onPressed: cancel,
-                                  child: Text(translate('Cancel'),
+                                  child: Text(translate(cancelText),
                                       style: const TextStyle(
                                           color: MyTheme.accent)))))
                 ])),
@@ -3067,7 +3069,7 @@ String getWindowName({WindowType? overrideType}) {
     case WindowType.Main:
       return name;
     case WindowType.FileTransfer:
-      return "File Transfer - $name";
+      return "Transferência de arquivos - $name";
     case WindowType.ViewCamera:
       return "View Camera - $name";
     case WindowType.PortForward:

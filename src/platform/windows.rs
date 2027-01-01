@@ -2085,6 +2085,11 @@ pub fn add_recent_document(path: &str) {
     }
 }
 
+/// Infosolut: o Windows está desligando, reiniciando ou saindo da conta desta sessão.
+pub fn desligando() -> bool {
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
 pub fn is_installed() -> bool {
     let (_, _, _, exe) = get_install_info();
     std::fs::metadata(exe).is_ok()

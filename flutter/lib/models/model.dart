@@ -929,6 +929,24 @@ class FfiModel with ChangeNotifier {
     } else if (type == 'terminal-admin-login-password') {
       enterUserLoginAndPasswordDialog(
           sessionId, dialogManager, 'terminal-admin-login-tip');
+    } else if (type == 'voltando') {
+      // Infosolut: o Rust decide se insiste e quanto espera (src/client/volta.rs). Um aviso só, do começo ao fim.
+      _timer?.cancel();
+      _restartReconnectDelayTimer?.cancel();
+      _cancelPendingMonitorRestore();
+      final tag = '$sessionId-voltando';
+      if (!dialogManager.existing(tag)) {
+        dialogManager.dismissAll();
+        dialogManager.showLoading(text,
+            cancelText: 'Parar', onCancel: closeConnection, tag: tag);
+      }
+      _restartReconnectDelayTimer =
+          Timer(Duration(seconds: int.tryParse(link) ?? 5), () {
+        _restartReconnectDelayTimer = null;
+        if (parent.target?.closed == true) return;
+        bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
+        clearPermissions();
+      });
     } else if (type == 'restarting') {
       // Treat restart messages as reconnect control events. Rust still sends
       // title/text for legacy UI and translation reuse; Flutter keeps the last
