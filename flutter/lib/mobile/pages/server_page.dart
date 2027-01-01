@@ -345,13 +345,6 @@ class ScamWarningDialogState extends State<ScamWarningDialog> {
                   ],
                 ),
                 SizedBox(height: 20),
-                Center(
-                  child: Image.asset(
-                    'assets/scam.png',
-                    width: 180,
-                  ),
-                ),
-                SizedBox(height: 18),
                 Text(
                   translate("scam_title"),
                   textAlign: TextAlign.center,
@@ -531,6 +524,7 @@ class ServerInfo extends StatelessWidget {
                   })
             ]).marginOnly(left: 39, bottom: 10),
             // Password
+            if (serverModel.approveMode != 'click') ...[
             Row(children: [
               const Icon(Icons.lock_outline, color: Colors.grey, size: iconSize)
                   .marginOnly(right: iconMarginRight),
@@ -560,6 +554,7 @@ class ServerInfo extends StatelessWidget {
                           })
                     ])
             ]).marginOnly(left: 40, bottom: 15),
+            ],
             ConnectionStateNotification()
           ],
         ));

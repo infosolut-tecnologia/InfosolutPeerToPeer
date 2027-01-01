@@ -33,6 +33,9 @@ pub fn aplicar() {
     fixas.insert(keys::OPTION_API_IDLE_HEARTBEAT_INTERVAL_SECONDS.to_owned(), "300".to_owned());
     // Só a senha permanente que o agente define (e guarda no cofre da Central) abre a conexão.
     fixas.insert(keys::OPTION_VERIFICATION_METHOD.to_owned(), "use-permanent-password".to_owned());
+    // No celular ninguém define essa senha: só o aceite de quem está com ele na mão abre a conexão, a cada vez.
+    #[cfg(target_os = "android")]
+    fixas.insert(keys::OPTION_APPROVE_MODE.to_owned(), "click".to_owned());
     drop(fixas);
 
     // Só o padrão: quem desligar continua desligado. A letra digitada por dentro de outro acesso remoto (TI Flux) ou por um
@@ -57,6 +60,13 @@ pub fn aplicar() {
         keys::OPTION_ALLOW_COMMAND_LINE_SETTINGS_WHEN_SETTINGS_DISABLED,
     ] {
         embutidas.insert(k.to_owned(), "Y".to_owned());
+    }
+    #[cfg(target_os = "android")]
+    {
+        // Quem compartilha a tela do celular tem de conseguir parar.
+        embutidas.remove(keys::OPTION_HIDE_STOP_SERVICE);
+        // O crédito e a licença ficam em Configurações, Sobre.
+        embutidas.insert(keys::OPTION_HIDE_POWERED_BY_ME.to_owned(), "Y".to_owned());
     }
     drop(embutidas);
 

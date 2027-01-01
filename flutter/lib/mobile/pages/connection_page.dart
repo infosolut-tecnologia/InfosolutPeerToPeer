@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:auto_size_text_field/auto_size_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
@@ -46,13 +44,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
 
   final AllPeersLoader _allPeersLoader = AllPeersLoader();
 
-  StreamSubscription? _uniLinksSubscription;
-
   // https://github.com/flutter/flutter/issues/157244
   Iterable<Peer> _autocompleteOpts = [];
 
   _ConnectionPageState() {
-    if (!isWeb) _uniLinksSubscription = listenUniLinks();
     _idController.addListener(() {
       _idEmpty.value = _idController.text.isEmpty;
     });
@@ -361,7 +356,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
 
   @override
   void dispose() {
-    _uniLinksSubscription?.cancel();
     _idController.dispose();
     _idFocusNode.removeListener(onFocusChanged);
     _allPeersLoader.clear();

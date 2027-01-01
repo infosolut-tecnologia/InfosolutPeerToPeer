@@ -1,0 +1,230 @@
+# InfosolutPeerToPeer: gera o APK do Android (arm64 e armv7), assinado, como artefato. Só roda quando alguém pede.
+# Baseado no job build-rustdesk-android de flutter-build.yml (roteiro oficial do RustDesk). Não publica release.
+# A chave de assinatura e o pacote br.com.infosolut.peertopeer são definitivos: com outra chave o Android recusa a
+# atualização e a pessoa tem de desinstalar. Segredos e como criar: INFOSOLUT.md, "Android".
+name: InfosolutPeerToPeer Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Mesmas versões de flutter-build.yml; ao atualizar com o RustDesk, copiar de lá.
+  RUST_VERSION: "1.75"
+  CARGO_NDK_VERSION: "3.1.2"
+  FLUTTER_VERSION: "3.24.5"
+  NDK_VERSION: "r28c"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  VERSION: "1.5.519" # igual a VERSAO em src/infosolut.rs; regra em INFOSOLUT.md
+  PACOTE: br.com.infosolut.peertopeer
+  VCPKG_BINARY_SOURCES: "clear"
+
+jobs:
+  # Antes da compilação (longa): a falta ou o erro de um segredo aparece em segundos.
+  conferir-assinatura:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Conferir os segredos da assinatura e a versão
+        env:
+          CHAVE: ${{ secrets.INFOSOLUT_ANDROID_KEYSTORE_BASE64 }}
+          APELIDO: ${{ secrets.INFOSOLUT_ANDROID_KEY_ALIAS }}
+          SENHA_ARQUIVO: ${{ secrets.INFOSOLUT_ANDROID_KEYSTORE_PASSWORD }}
+          SENHA_CHAVE: ${{ secrets.INFOSOLUT_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          falta=""
+          [ -n "$CHAVE" ] || falta="$falta INFOSOLUT_ANDROID_KEYSTORE_BASE64"
+          [ -n "$APELIDO" ] || falta="$falta INFOSOLUT_ANDROID_KEY_ALIAS"
+          [ -n "$SENHA_ARQUIVO" ] || falta="$falta INFOSOLUT_ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$SENHA_CHAVE" ] || falta="$falta INFOSOLUT_ANDROID_KEY_PASSWORD"
+          if [ -n "$falta" ]; then
+            echo "::error::Faltam segredos da assinatura do Android (Settings > Secrets and variables > Actions):$falta. Veja INFOSOLUT.md, seção Android."
+            exit 1
+          fi
+          arquivo="$RUNNER_TEMP/assinatura"
+          trap 'rm -f "$arquivo"' EXIT
+          if ! printf '%s' "$CHAVE" | base64 -d > "$arquivo" 2>/dev/null; then
+            echo "::error::INFOSOLUT_ANDROID_KEYSTORE_BASE64 não é o arquivo da chave em base64."
+            exit 1
+          fi
+          if ! keytool -certreq -keystore "$arquivo" -alias "$APELIDO" -storepass:env SENHA_ARQUIVO -keypass:env SENHA_CHAVE > /dev/null 2>&1; then
+            echo "::error::A chave não abriu: confira o apelido (INFOSOLUT_ANDROID_KEY_ALIAS) e as duas senhas."
+            exit 1
+          fi
+          if ! grep -q "VERSAO: &str = \"$VERSION\"" src/infosolut.rs; then
+            echo "::error::VERSION deste roteiro ($VERSION) é diferente de VERSAO em src/infosolut.rs."
+            exit 1
+          fi
+
+  generate-bridge:
+    needs: [conferir-assinatura]
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: true
+
+  apk:
+    needs: [generate-bridge]
+    name: APK ${{ matrix.nome }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: arm64, target: aarch64-linux-android, abi: arm64-v8a, plataforma: android-arm64, script: ndk_arm64.sh, sysroot: aarch64-linux-android }
+          - { nome: armv7, target: armv7-linux-androideabi, abi: armeabi-v7a, plataforma: android-arm, script: ndk_arm.sh, sysroot: arm-linux-androideabi }
+    steps:
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+               clang cmake curl gcc-multilib git g++ g++-multilib libayatana-appindicator3-dev libasound2-dev \
+               libc6-dev libclang-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+               libgtk-3-dev libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+               libxdo-dev libxfixes-dev llvm-dev nasm ninja-build openjdk-17-jdk-headless pkg-config wget
+
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Patch flutter
+        run: |
+          cd "$(dirname "$(dirname "$(which flutter)")")"
+          git apply "$GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+
+      - name: Get Flutter packages (lockfile enforced)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: /opt/artifacts/vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+
+      # Só o vcpkg entra no cache: o espaço do repositório é limitado e o Windows e o Linux dependem dele.
+      - name: Cache vcpkg
+        id: cache-vcpkg
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        with:
+          path: /opt/artifacts/vcpkg/installed
+          key: vcpkg-${{ matrix.target }}-${{ env.NDK_VERSION }}-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'flutter/build_android_deps.sh') }}
+
+      - name: Install vcpkg dependencies
+        if: steps.cache-vcpkg.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          if ! ./flutter/build_android_deps.sh "${{ matrix.abi }}"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do echo "$_1:"; cat "$_1"; done
+            exit 1
+          fi
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.target }}
+          components: "rustfmt"
+
+      - name: Build lib
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+          ./flutter/${{ matrix.script }}
+          destino=flutter/android/app/src/main/jniLibs/${{ matrix.abi }}
+          mkdir -p "$destino"
+          cp target/${{ matrix.target }}/release/liblibrustdesk.so "$destino/librustdesk.so"
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.sysroot }}/libc++_shared.so" "$destino/"
+
+      - name: Build APK
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+        run: |
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" flutter/android/gradle.properties
+          # Sai com a chave de teste; a assinatura de verdade é o passo seguinte, sem a chave à vista do Gradle.
+          sed -i "s/signingConfigs.release/signingConfigs.debug/g" flutter/android/app/build.gradle
+          cd flutter
+          flutter build apk --release --target-platform ${{ matrix.plataforma }} --split-per-abi
+          mkdir -p ../SaidaAndroid
+          mv build/app/outputs/flutter-apk/app-${{ matrix.abi }}-release.apk ../SaidaAndroid/InfosolutPeerToPeer-$VERSION-android-${{ matrix.nome }}.apk
+
+      - name: Assinar
+        env:
+          CHAVE: ${{ secrets.INFOSOLUT_ANDROID_KEYSTORE_BASE64 }}
+          APELIDO: ${{ secrets.INFOSOLUT_ANDROID_KEY_ALIAS }}
+          SENHA_ARQUIVO: ${{ secrets.INFOSOLUT_ANDROID_KEYSTORE_PASSWORD }}
+          SENHA_CHAVE: ${{ secrets.INFOSOLUT_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          arquivo="$RUNNER_TEMP/assinatura"
+          trap 'rm -f "$arquivo"' EXIT
+          printf '%s' "$CHAVE" | base64 -d > "$arquivo"
+          ferramentas="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$ferramentas/apksigner" sign --ks "$arquivo" --ks-key-alias "$APELIDO" \
+            --ks-pass env:SENHA_ARQUIVO --key-pass env:SENHA_CHAVE SaidaAndroid/*.apk
+
+      - name: Conferir o APK
+        run: |
+          set -euo pipefail
+          ferramentas="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          apk=$(ls SaidaAndroid/*.apk)
+          # A soma SHA-256 do certificado tem de ser sempre a mesma, versão após versão.
+          assinatura=$("$ferramentas/apksigner" verify --print-certs "$apk")
+          echo "$assinatura"
+          if grep -q "CN=Android Debug" <<<"$assinatura"; then echo "::error::O APK saiu com a chave de teste."; exit 1; fi
+          dados=$("$ferramentas/aapt2" dump badging "$apk")
+          echo "$dados"
+          grep -q "^package: name='$PACOTE' .*versionName='$VERSION'" <<<"$dados"
+          grep -q "^application-label:'InfosolutPeerToPeer'" <<<"$dados"
+          grep -q "^native-code: '${{ matrix.abi }}'" <<<"$dados"
+          manifesto=$("$ferramentas/aapt2" dump xmltree --file AndroidManifest.xml "$apk")
+          grep -q '"infosolutpeertopeer"' <<<"$manifesto"
+          (cd SaidaAndroid && sha256sum *.apk | tee "SHA256SUMS-${{ matrix.nome }}.txt")
+
+      - name: Upload APK
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: InfosolutPeerToPeer-android-${{ matrix.nome }}
+          path: ./SaidaAndroid
+          if-no-files-found: error

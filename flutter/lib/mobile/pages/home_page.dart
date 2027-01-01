@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/mobile/pages/server_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
@@ -39,10 +41,20 @@ class HomePageState extends State<HomePage> {
     });
   }
 
+  // Aqui, e não na aba Conexão: o link da Central tem de abrir com qualquer aba na frente.
+  StreamSubscription? _uniLinksSubscription;
+
   @override
   void initState() {
     super.initState();
     initPages();
+    _uniLinksSubscription = listenUniLinks();
+  }
+
+  @override
+  void dispose() {
+    _uniLinksSubscription?.cancel();
+    super.dispose();
   }
 
   void initPages() {

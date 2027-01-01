@@ -42,7 +42,9 @@ junto com o Agente Infosolut para o acesso remoto aos computadores dos clientes.
   - título da janela de quem está conectado sem o ID de quem acessou (`flutter/lib/models/server_model.dart`);
   - compilação para Windows x64 em `.github/workflows/infosolut-windows.yml` e para Linux x86_64
     (.deb e .rpm, pacote/serviço/executável `infosolutpeertopeer`, sem captura DRM) em
-    `.github/workflows/infosolut-linux.yml` + `res/infosolut/linux/empacotar.sh`.
+    `.github/workflows/infosolut-linux.yml` + `res/infosolut/linux/empacotar.sh`;
+  - aplicativo de Android (APK arm64 e armv7) em `.github/workflows/infosolut-android.yml`; o que muda nele está na
+    seção Android.
 
 ## Base oficial
 
@@ -68,7 +70,7 @@ Sempre de uma **etiqueta** oficial, nunca de um commit do `master`. Exemplo da 1
 3. Ramo novo a partir do nosso e `git rebase --onto refs/upstream/1.5.6 refs/upstream/1.5.5`.
 4. Conflitos esperados: ícones (ficam os nossos), roteiros do GitHub que apagamos (apagar de novo, e apagar os novos
    que publicam ou rodam sozinhos) e a versão no `pubspec.yaml` (fica a nossa). Em código, entender antes de escolher.
-5. Trocar o número em quatro lugares: `VERSAO`, `version:` do `flutter/pubspec.yaml` e `VERSION` dos dois roteiros
+5. Trocar o número em cinco lugares: `VERSAO`, `version:` do `flutter/pubspec.yaml` e `VERSION` dos três roteiros
    `infosolut-*.yml`. Copiar de `flutter-build.yml` as versões de Rust, Flutter, LLVM e vcpkg, se mudaram.
 6. Conferir a lista de DLL em `flutter/windows/runner/CMakeLists.txt` com os plugins da versão nova.
 7. `git submodule update --init --recursive`, compilar com os testes, testar num PC nosso e atualizar esta seção.
@@ -92,6 +94,37 @@ O executável fica dentro do MSI: assinar só o MSI deixa o `.exe` e as DLL inst
 3. A soma SHA-256 que ele mostra é a que vai no agente. Hospedar esse MSI.
 
 `conteudo-msi.teste.ps1 -Msi <msi>` prova o passo 2 numa cópia, sem certificado e sem instalar.
+
+## Android
+
+O mesmo programa no celular: o técnico abre o acesso pela Central, e quem está com o celular pode compartilhar a tela.
+
+- Pacote `br.com.infosolut.peertopeer` e chave de assinatura são **definitivos**: trocar qualquer um obriga a
+  desinstalar. O `namespace` e as pastas Kotlin continuam `com.carriez.flutter_hbb`, para a base nova entrar sem conflito.
+- O link `infosolutpeertopeer://connection/new/<número>?password=...` (ou `file-transfer/<número>`) liga direto, com o
+  aplicativo fechado, aberto em qualquer aba ou já em outro acesso (o celular tem um por vez: fecha o anterior). O link
+  não vai para o log e não vale de novo quando o aplicativo é reaberto pelos Recentes.
+- Compartilhar a tela vem desligado, só liga no toque e pode ser parado na tela, na janela flutuante ou encerrando o
+  aplicativo. Cada conexão, também a que volta de uma queda, espera o aceite no celular (`approve-mode` fixo em
+  `click`): não há senha. O RustDesk aceita por padrão também a senha de uso único. Iniciar junto com o celular e
+  trocar essas regras ficam escondidos com o resto das Configurações.
+- Tocar na tela do celular à distância exige ligar o serviço do aplicativo em Acessibilidade; em aplicativo instalado
+  fora da loja, o Android 13 ou mais novo pede antes “Permitir configurações restritas”.
+- Gerar: Actions › InfosolutPeerToPeer Android › Run workflow (o arquivo precisa existir também no ramo padrão). Sai um
+  artefato por processador, já assinado, com a soma SHA-256. O número interno (`versionCode`) é o que vem depois do `+`
+  no `pubspec.yaml`: tem de subir a cada versão.
+
+Segredos do repositório (Settings › Secrets and variables › Actions). Sem eles a geração para no primeiro passo:
+
+| Nome | O que é |
+| --- | --- |
+| `INFOSOLUT_ANDROID_KEYSTORE_BASE64` | o arquivo da chave (.p12 ou .jks) em base64, numa linha só |
+| `INFOSOLUT_ANDROID_KEY_ALIAS` | o apelido da chave dentro do arquivo |
+| `INFOSOLUT_ANDROID_KEYSTORE_PASSWORD` | a senha do arquivo |
+| `INFOSOLUT_ANDROID_KEY_PASSWORD` | a senha da chave (em .p12 é a mesma do arquivo) |
+
+Criar a chave uma vez, num PC da Infosolut, e guardar o arquivo e a senha em dois lugares fora do GitHub:
+`keytool -genkeypair -storetype PKCS12 -keystore infosolut-android.p12 -alias infosolut -keyalg RSA -keysize 4096 -validity 10950 -dname "CN=Infosolut, C=BR"`
 
 ## Troca por número menor
 

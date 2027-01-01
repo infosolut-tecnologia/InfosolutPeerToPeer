@@ -3099,6 +3099,8 @@ pub mod server_side {
         if let Ok(home_dir) = env.get_string(&home_dir) {
             *config::APP_HOME_DIR.write().unwrap() = home_dir.into();
         }
+        // Sem a janela (início junto com o celular) ninguém mais aplica o nosso servidor e o aceite obrigatório.
+        crate::infosolut::aplicar();
         #[cfg(not(debug_assertions))]
         crate::platform::android_log::initialize();
         if let Ok(custom_client_config) = env.get_string(&custom_client_config) {

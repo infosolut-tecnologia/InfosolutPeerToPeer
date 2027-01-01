@@ -2196,7 +2196,8 @@ Future<bool> initUniLinks() async {
   // check cold boot
   try {
     final initialLink = await getInitialLink();
-    print("initialLink: $initialLink");
+    // O link leva a senha: só registra que chegou.
+    debugPrint("initialLink: ${initialLink != null}");
     if (initialLink == null || initialLink.isEmpty) {
       return false;
     }
@@ -2223,7 +2224,7 @@ StreamSubscription? listenUniLinks({handleByFlutter = true}) {
   }
 
   final sub = uriLinkStream.listen((Uri? uri) {
-    debugPrint("A uri was received: $uri. handleByFlutter $handleByFlutter");
+    debugPrint("A uri was received. handleByFlutter $handleByFlutter");
     if (uri != null) {
       if (handleByFlutter) {
         handleUriLink(uri: uri);
@@ -2401,6 +2402,16 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
   return false;
 }
 
+/// No celular só cabe um acesso por vez: o link novo fecha o que está aberto e liga em seguida.
+Future<void> _closeMobileSession() async {
+  closeConnection();
+  for (var i = 0; i < 50 && gFFI.id.isNotEmpty; i++) {
+    await Future.delayed(const Duration(milliseconds: 100));
+  }
+  // shortcut: folga fixa para a tela antiga terminar de sair; trocar por um aviso se o celular tiver mais de um acesso.
+  await Future.delayed(const Duration(milliseconds: 500));
+}
+
 List<String>? urlLinkToCmdArgs(Uri uri) {
   String? command;
   String? id;
@@ -2499,6 +2510,10 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
   }
 
   if (isMobile && id != null) {
+    if (gFFI.id.isNotEmpty) {
+      _closeMobileSession().then((_) => urlLinkToCmdArgs(uri));
+      return null;
+    }
     final forceRelay = queryParameters["relay"] != null;
     final password = queryParameters["password"];
     final loginMethod = requestApproval ? 'request-approval' : '';

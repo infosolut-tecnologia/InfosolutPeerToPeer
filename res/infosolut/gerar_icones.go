@@ -36,8 +36,11 @@ func (q retangulo) contem(x, y float64) bool {
 	return (x-cx)*(x-cx)+(y-cy)*(y-cy) <= q.r*q.r
 }
 
-// desenhar usa 4x4 amostras por pixel (bordas suaves).
-func desenhar(n int) *image.NRGBA {
+func desenhar(n int) *image.NRGBA { return desenharEm(n, 1, false) }
+
+// desenharEm usa 4x4 amostras por pixel (bordas suaves). escala encolhe o desenho em volta do centro; aviso faz o
+// ícone da barra do Android: só o contorno em branco, com a tela vazada.
+func desenharEm(n int, escala float64, aviso bool) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, n, n))
 	const s = 4
 	for py := 0; py < n; py++ {
@@ -46,10 +49,18 @@ func desenhar(n int) *image.NRGBA {
 			for sy := 0; sy < s; sy++ {
 				for sx := 0; sx < s; sx++ {
 					x := (float64(px) + (float64(sx)+0.5)/s) * 256 / float64(n)
+					x = (x-128)/escala + 128
 					y := (float64(py) + (float64(sy)+0.5)/s) * 256 / float64(n)
+					y = (y-128)/escala + 128
 					for i := len(formas) - 1; i >= 0; i-- {
 						if formas[i].r.contem(x, y) {
 							c := formas[i].c
+							if aviso {
+								if c == azul {
+									break
+								}
+								c = color.NRGBA{0xff, 0xff, 0xff, 0xff}
+							}
 							r, g, b, a = r+float64(c.R), g+float64(c.G), b+float64(c.B), a+1
 							break
 						}
@@ -64,9 +75,11 @@ func desenhar(n int) *image.NRGBA {
 	return img
 }
 
-func pngDe(n int) []byte {
+func pngDe(n int) []byte { return emPNG(desenhar(n)) }
+
+func emPNG(img image.Image) []byte {
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, desenhar(n)); err != nil {
+	if err := png.Encode(&buf, img); err != nil {
 		panic(err)
 	}
 	return buf.Bytes()
@@ -137,4 +150,12 @@ func main() {
 	}
 	gravar("flutter/assets/icon.svg", svg)
 	gravar("res/scalable.svg", svg)
+	for pasta, x := range map[string]float64{"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4} {
+		dir := "flutter/android/app/src/main/res/mipmap-" + pasta + "/"
+		gravar(dir+"ic_launcher.png", pngDe(int(48*x)))
+		gravar(dir+"ic_launcher_round.png", pngDe(int(48*x)))
+		// O Android recorta a borda: o desenho fica nos 66 dp centrais dos 108.
+		gravar(dir+"ic_launcher_foreground.png", emPNG(desenharEm(int(108*x), 0.56, false)))
+		gravar(dir+"ic_stat_logo.png", emPNG(desenharEm(int(24*x), 1, true)))
+	}
 }
