@@ -5,6 +5,10 @@
 name: InfosolutPeerToPeer Android
 
 on:
+  # Este arquivo não está no master, e sem isso o botão "Run workflow" não aparece: gera quando ele muda (a cada versão, por VERSION).
+  push:
+    branches: ["liga-junto"]
+    paths: [".github/workflows/infosolut-android.yml"]
   workflow_dispatch:
 
 permissions:
