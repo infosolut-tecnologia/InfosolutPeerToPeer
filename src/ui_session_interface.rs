@@ -1309,20 +1309,17 @@ impl<T: InvokeUiSession> Session<T> {
         }
     }
 
-    /// Infosolut: a janela já tinha entrado e ainda está no prazo: avisa a tela para esperar e tentar de novo, no lugar
-    /// do erro. Os segundos da espera vão em `link`.
+    /// Infosolut: a janela já tinha entrado: no lugar do erro, o aviso do TI Flux, que tenta de novo até o prazo.
     fn insistir(&self, erro: &str) -> bool {
         if !cfg!(feature = "flutter") || self.is_port_forward() {
             return false;
         }
         let agora = std::time::Instant::now();
-        let Some(espera) = self.lc.write().unwrap().volta.espera(erro, agora) else {
+        let Some((texto, tenta)) = self.lc.write().unwrap().volta.aviso(erro, agora) else {
             return false;
         };
-        log::info!("Connection lost ({erro}), retrying in {espera:?}");
-        let segundos = espera.as_secs().to_string();
-        self.ui_handler
-            .msgbox("voltando", "Connection Error", crate::client::volta::TEXTO, &segundos, false);
+        log::info!("Connection lost ({erro}), retry: {tenta}");
+        self.ui_handler.msgbox("error", "Connection Error", texto, "", tenta);
         true
     }
 

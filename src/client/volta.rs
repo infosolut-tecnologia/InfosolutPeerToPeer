@@ -8,8 +8,13 @@ pub const PRAZO: Duration = Duration::from_secs(15 * 60);
 /// Acesso mais curto que isto não renova o prazo: quem entra e cai sem parar também desiste.
 const FIRME: Duration = Duration::from_secs(30);
 
-pub const TEXTO: &str =
-    "O computador está reiniciando ou sem internet. Tentando conectar de novo…";
+/// Segundos sem chegar nada com o acesso aberto para dar a ligação como caída. O outro lado manda um aviso por segundo; a
+/// folga é para imagem grande em internet lenta. O oficial espera 30 s com a imagem parada.
+pub const SEM_DADOS: u32 = 15;
+
+// Os mesmos textos do TI Flux, traduzidos por src/lang/pt_BR.rs.
+const CAIU: &str = "Reset by the peer";
+const DESISTIU: &str = "Failed to connect via relay server: Timeout: Please try later";
 
 /// Nunca entrou, foi encerrado ou foi recusado: os dois campos vazios, e não se insiste.
 #[derive(Default)]
@@ -28,8 +33,12 @@ impl Volta {
         *self = Self::default();
     }
 
-    /// Chamar a cada queda ou tentativa que falhou: quanto esperar antes da próxima, ou `None` para mostrar o erro.
-    pub fn espera(&mut self, erro: &str, agora: Instant) -> Option<Duration> {
+    pub fn dentro(&self) -> bool {
+        self.entrou_em.is_some()
+    }
+
+    /// Chamar a cada queda ou tentativa que falhou: o texto do aviso e se tenta de novo. `None` = mostrar o próprio erro.
+    pub fn aviso(&mut self, erro: &str, agora: Instant) -> Option<(&'static str, bool)> {
         if definitivo(erro) {
             self.acabou();
         }
@@ -38,15 +47,11 @@ impl Volta {
                 self.caiu_em = Some(agora);
             }
         }
-        // Nunca menos de 1 s: a tentativa anterior precisa terminar, senão o novo pedido é ignorado.
-        let segundos = match agora.duration_since(self.caiu_em?) {
-            d if d >= PRAZO => return None,
-            d if d < Duration::from_secs(30) => 1,
-            d if d < Duration::from_secs(2 * 60) => 3,
-            d if d < Duration::from_secs(5 * 60) => 5,
-            _ => 10,
-        };
-        Some(Duration::from_secs(segundos))
+        if agora.duration_since(self.caiu_em?) < PRAZO {
+            return Some((CAIU, true));
+        }
+        self.acabou();
+        Some((DESISTIU, false))
     }
 }
 
@@ -72,8 +77,8 @@ fn definitivo(erro: &str) -> bool {
 mod tests {
     use super::*;
 
-    const CAIU: &str = "Reset by the peer";
-    const SEM_RESPOSTA: &str = "Failed to connect via rendezvous server";
+    const SEM_RESPOSTA: &str = "Failed to connect via rendezvous server: Please try later";
+    const TENTA: Option<(&str, bool)> = Some((CAIU, true));
 
     fn s(segundos: u64) -> Duration {
         Duration::from_secs(segundos)
@@ -85,52 +90,73 @@ mod tests {
         let mut v = Volta::default();
         v.entrou(inicio);
         let queda = inicio + s(60);
-        assert_eq!(v.espera(CAIU, queda), Some(s(1)));
+        assert_eq!(v.aviso(CAIU, queda), TENTA);
         (v, queda)
     }
 
     #[test]
-    fn quem_nunca_entrou_nao_insiste() {
-        assert_eq!(Volta::default().espera(SEM_RESPOSTA, Instant::now()), None);
+    fn quem_nunca_entrou_ve_o_proprio_erro() {
+        assert_eq!(Volta::default().aviso(SEM_RESPOSTA, Instant::now()), None);
     }
 
+    /// Com alguém logado o Windows derruba a ligação, aceita de novo por instantes e cai outra vez (TI Flux, 01/01/2027:
+    /// quedas aos 1 e 13 s do comando). O oficial parava em uns 20 s, na primeira tentativa sem resposta.
     #[test]
-    fn insiste_enquanto_o_computador_reinicia() {
+    fn reinicio_com_alguem_logado_nao_desiste() {
         let (mut v, queda) = caida();
-        // Os erros que hoje param a janela em uns 20 s.
-        for erro in [
-            SEM_RESPOSTA,
-            "Remote desktop is offline",
-            "Failed to resolve",
-            "Timeout",
-            "An existing connection was forcibly closed by the remote host. (os error 10054)",
+        v.entrou(queda + s(4));
+        assert_eq!(v.aviso(CAIU, queda + s(12)), TENTA);
+        for (depois, erro) in [
+            (20, SEM_RESPOSTA),
+            (61, "Failed to connect via relay server: Timeout: Please try later"),
+            (120, "Remote desktop is offline"),
+            (400, "Failed to resolve"),
+            (899, "An existing connection was forcibly closed by the remote host. (os error 10054)"),
         ] {
-            assert!(v.espera(erro, queda + s(20)).is_some(), "{erro}");
+            assert_eq!(v.aviso(erro, queda + s(depois)), TENTA, "{erro}");
         }
     }
 
     #[test]
-    fn espera_cresce_e_o_prazo_acaba() {
+    fn no_fim_do_prazo_mostra_a_desistencia_do_ti_flux() {
         let (mut v, queda) = caida();
-        for (depois, espera) in [(0, 1), (29, 1), (30, 3), (120, 5), (300, 10)] {
-            assert_eq!(v.espera(SEM_RESPOSTA, queda + s(depois)), Some(s(espera)));
+        assert_eq!(v.aviso(SEM_RESPOSTA, queda + PRAZO - s(1)), TENTA);
+        assert_eq!(v.aviso("Remote desktop is offline", queda + PRAZO), Some((DESISTIU, false)));
+        assert_eq!(v.aviso(SEM_RESPOSTA, queda + PRAZO + s(60)), None);
+    }
+
+    #[test]
+    fn textos_tem_traducao() {
+        let pt = include_str!("../lang/pt_BR.rs");
+        for (en, br) in [
+            ("Connection Error", "Erro de conexão"),
+            ("Reconnect", "Reconectar"),
+            (CAIU, "Reiniciado pelo parceiro"),
+        ] {
+            assert!(pt.contains(&format!("(\"{en}\", \"{br}\")")), "{en}");
         }
-        assert!(v.espera(SEM_RESPOSTA, queda + PRAZO - s(1)).is_some());
-        assert_eq!(v.espera(SEM_RESPOSTA, queda + PRAZO), None);
-        assert_eq!(v.espera(SEM_RESPOSTA, queda + PRAZO + s(60)), None);
+        // A tela traduz cada pedaço separado por ": " (msgboxContent, em common.dart).
+        let br = DESISTIU.split(": ").map(|en| {
+            let resto = pt.split(&format!("(\"{en}\", \"")).nth(1).expect(en);
+            resto.split('"').next().unwrap()
+        });
+        assert_eq!(
+            br.collect::<Vec<_>>().join(": "),
+            "Falha ao conectar através do servidor de relay: Tempo esgotado: Por favor tente mais tarde"
+        );
     }
 
     #[test]
     fn encerrado_ou_recusado_nao_insiste() {
         let (mut v, queda) = caida();
         v.acabou();
-        assert_eq!(v.espera(CAIU, queda + s(1)), None);
+        assert_eq!(v.aviso(CAIU, queda + s(1)), None);
 
         // Encerrado com o acesso aberto, antes de qualquer queda.
         let mut v = Volta::default();
         v.entrou(queda);
         v.acabou();
-        assert_eq!(v.espera(CAIU, queda + s(60)), None);
+        assert_eq!(v.aviso("Closed manually by the peer", queda + s(60)), None);
     }
 
     #[test]
@@ -145,22 +171,21 @@ mod tests {
             "WebRTC DTLS fingerprint not bound to peer identity (possible MITM)",
         ] {
             let (mut v, queda) = caida();
-            assert_eq!(v.espera(erro, queda + s(5)), None, "{erro}");
-            assert_eq!(v.espera(SEM_RESPOSTA, queda + s(6)), None, "{erro}");
+            assert_eq!(v.aviso(erro, queda + s(5)), None, "{erro}");
+            assert_eq!(v.aviso(SEM_RESPOSTA, queda + s(6)), None, "{erro}");
         }
     }
 
     #[test]
     fn prazo_renova_so_depois_de_acesso_firme() {
-        // O Windows às vezes aceita por instantes antes de reiniciar: o prazo segue o da primeira queda.
         let (mut v, queda) = caida();
         v.entrou(queda + PRAZO - s(20));
-        assert!(v.espera(CAIU, queda + PRAZO - s(10)).is_some());
-        assert_eq!(v.espera(SEM_RESPOSTA, queda + PRAZO), None);
+        assert_eq!(v.aviso(CAIU, queda + PRAZO - s(10)), TENTA);
+        assert_eq!(v.aviso(SEM_RESPOSTA, queda + PRAZO), Some((DESISTIU, false)));
 
         let (mut v, queda) = caida();
         v.entrou(queda + s(100));
-        assert_eq!(v.espera(CAIU, queda + s(100) + FIRME), Some(s(1)));
-        assert!(v.espera(SEM_RESPOSTA, queda + PRAZO + s(100)).is_some());
+        assert_eq!(v.aviso(CAIU, queda + s(100) + FIRME), TENTA);
+        assert_eq!(v.aviso(SEM_RESPOSTA, queda + PRAZO + s(100)), TENTA);
     }
 }

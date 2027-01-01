@@ -293,6 +293,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 let mut webrtc_suspect_since: Option<Instant> = None;
                 let mut last_rx_progress = peer.rx_progress();
                 let mut peer_gone = false;
+                let mut sem_dados = 0; // segundos, contados só com o laço livre para ler
 
                 loop {
                     tokio::select! {
@@ -305,6 +306,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                     }
                                     Ok(ref bytes) => {
                                         last_recv_time = Instant::now();
+                                        sem_dados = 0;
                                         if !received {
                                             received = true;
                                             self.handler.update_received(true);
@@ -379,6 +381,10 @@ impl<T: InvokeUiSession> Remote<T> {
                                     .as_ref()
                                     .and_then(|k| k.peer_silent_for())
                                     .map_or(false, |silent| silent >= KCP_PEER_SILENCE_LIMIT);
+                            // Infosolut: o mesmo para TCP e passagem, que não têm como saber que o outro lado desligou.
+                            sem_dados += 1;
+                            peer_gone |= sem_dados >= client::volta::SEM_DADOS
+                                && self.handler.lc.read().unwrap().volta.dentro();
                             if peer_gone {
                                 log::info!("Peer stopped answering, reconnecting");
                                 #[cfg(feature = "flutter")]

@@ -11,7 +11,7 @@ pub const APP_NAME: &str = "InfosolutPeerToPeer";
 // a nossa revisão, de 10 a 99. RustDesk 1.5.5 = 1.5.510, 1.5.511...; RustDesk 1.6.0 = 1.6.10. A regra está
 // em INFOSOLUT.md. crate::VERSION (Cargo.toml) continua a oficial: é ela que o outro lado da conexão usa para
 // saber o que este programa aceita.
-pub const VERSAO: &str = "1.5.517";
+pub const VERSAO: &str = "1.5.518";
 // Servidor próprio. A chave é a PÚBLICA do servidor (não é segredo); a mesma do agente Infosolut.
 pub const SERVIDOR: &str = "infosolut.dnsalias.com";
 pub const CHAVE: &str = "C8aCnvIMNPwUzMT9+QtFzu1gaKsFN9ag8HvQA2XD2HU=";

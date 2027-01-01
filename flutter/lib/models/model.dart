@@ -929,24 +929,6 @@ class FfiModel with ChangeNotifier {
     } else if (type == 'terminal-admin-login-password') {
       enterUserLoginAndPasswordDialog(
           sessionId, dialogManager, 'terminal-admin-login-tip');
-    } else if (type == 'voltando') {
-      // Infosolut: o Rust decide se insiste e quanto espera (src/client/volta.rs). Um aviso só, do começo ao fim.
-      _timer?.cancel();
-      _restartReconnectDelayTimer?.cancel();
-      _cancelPendingMonitorRestore();
-      final tag = '$sessionId-voltando';
-      if (!dialogManager.existing(tag)) {
-        dialogManager.dismissAll();
-        dialogManager.showLoading(text,
-            cancelText: 'Parar', onCancel: closeConnection, tag: tag);
-      }
-      _restartReconnectDelayTimer =
-          Timer(Duration(seconds: int.tryParse(link) ?? 5), () {
-        _restartReconnectDelayTimer = null;
-        if (parent.target?.closed == true) return;
-        bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
-        clearPermissions();
-      });
     } else if (type == 'restarting') {
       // Treat restart messages as reconnect control events. Rust still sends
       // title/text for legacy UI and translation reuse; Flutter keeps the last
@@ -1116,7 +1098,7 @@ class FfiModel with ChangeNotifier {
       _timer = Timer(Duration(seconds: _reconnects), () {
         reconnect(dialogManager, sessionId, false);
       });
-      _reconnects *= 2;
+      _reconnects = min(_reconnects * 2, 16); // Infosolut: como no TI Flux
     } else {
       _reconnects = 1;
       _offlineReconnectStartTime = null;
@@ -1139,6 +1121,8 @@ class FfiModel with ChangeNotifier {
     // Disable relative mouse mode before reconnecting to ensure cursor is released.
     parent.target?.inputModel.setRelativeMouseMode(false);
     _cancelPendingMonitorRestore();
+    // Infosolut: clicou em Reconectar; a contagem que sobrou derrubaria o acesso que acabou de voltar.
+    _timer?.cancel();
     bind.sessionReconnect(sessionId: sessionId, forceRelay: forceRelay);
     clearPermissions();
     dialogManager.dismissAll();
