@@ -1,7 +1,7 @@
 """Passa o APK do InfosolutPeerToPeer pelos passos do técnico num celular Android virtual (ver infosolut-android-teste.yml).
 
-Uso: teste-android.py <apk> <pasta de saída> [sessao|celular]. Com "sessao", a própria máquina vira o computador acessado
-(precisa do pacote Linux instalado), com senha sorteada na hora; "celular" faz só a parte em que ela acessa o celular. Cada passo guarda foto, textos da tela e registro de erros.
+Uso: teste-android.py <apk> <pasta de saída> [sessao]. Com "sessao", a própria máquina vira o computador acessado
+(precisa do pacote Linux instalado), com senha sorteada na hora. Cada passo guarda foto, textos da tela e registro de erros.
 """
 import json, os, re, secrets, struct, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -9,12 +9,13 @@ import xml.etree.ElementTree as ET
 PACOTE = "br.com.infosolut.peertopeer"
 # Seis algarismos: o programa só sorteia números de 9 ou mais, então não existe computador com estes.
 INVENTADO, OUTRO = "100001", "100002"
-INICIO = r"Abrir a Central|Compartilhar Tela"
+INICIO = r"Abrir a Central"
 # Na volta ao acesso só vale "Conectando...": nada disto pode aparecer, nem de passagem.
 ERRO = r"Erro de|Reiniciado pelo parceiro|Reconectar|Abra de novo|Tempo esgotado|conectar novamente"
 NUMERO = r"(?<![\w.])(\d{9,10}|\d{1,3}( \d{3}){2,3})(?![\w.])"
 NAO_EXISTE = r"ID não existe"
-SERVICO = "MainService"
+# Tudo o que o aplicativo pode pedir ao Android; a câmera vem da biblioteca que lê QR code.
+PERMISSOES = {"android.permission." + p for p in ("INTERNET", "ACCESS_NETWORK_STATE", "RECORD_AUDIO", "CAMERA")} | {PACOTE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
 
 apk, saida = sys.argv[1], sys.argv[2]
 os.makedirs(saida, exist_ok=True)
@@ -26,8 +27,7 @@ def limpa(t):
     for s in segredos:
         t = t.replace(s, "***")
     t = re.sub(NUMERO, "***", t)
-    t = re.sub(r"\d{1,3}(\.\d{1,3}){3}(:\d+)?|[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){3,}", "IP", t)
-    return re.sub(r"(Senha de uso único\n)\S+", r"\1***", t)
+    return re.sub(r"\d{1,3}(\.\d{1,3}){3}(:\d+)?|[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){3,}", "IP", t)
 
 
 def adb(*a, t=60):
@@ -80,15 +80,6 @@ def vivo():
     return sh(f"pidof {PACOTE}")
 
 
-def servico():
-    d = sh(f"dumpsys activity services {PACOTE}")
-    return SERVICO in d and "isForeground=true" in d
-
-
-def captura():
-    return PACOTE in sh("dumpsys media_projection")
-
-
 def texto():
     return "\n".join(no[0] for no in tela())
 
@@ -123,7 +114,7 @@ def passo(titulo, f):
         registro = adb("logcat", "-d", "-v", "time")
         with open(f"{saida}/{nome}.log", "w", encoding="utf-8") as g:
             g.write(limpa("== QUEDAS\n" + queda + "\n== REGISTRO\n" + "\n".join(
-                l for l in registro.splitlines() if re.search(r"[EF]/|flutter|peertopeer|AndroidRuntime|ffi|MainService", l))))
+                l for l in registro.splitlines() if re.search(r"[EF]/|flutter|peertopeer|AndroidRuntime|ffi", l))))
         if nossa:
             ok, obs = False, f"{obs}; O APLICATIVO CAIU"
     except Exception as e:
@@ -203,83 +194,36 @@ def voltar_sai():
     return PACOTE not in f, f
 
 
-def iniciar():
-    """Vai tocando no que aparecer até o serviço ligar; a ordem dos avisos muda com a versão do Android."""
-    sh(f"am start -n {PACOTE}/com.carriez.flutter_hbb.MainActivity")
-    toca(r"^Compartilhar Tela", 30)
-    caminho = []
-    for i in range(25):
-        if caminho and servico() and captura():
-            return True, " > ".join(caminho)
-        nos = tela()
-        foto(f"{n:02d}-aviso-{i:02d}")
-        textos = "\n".join(x[0] for x in nos)
-        if "com.android.settings" in sh("dumpsys activity activities | grep -m1 topResumedActivity"):
-            caminho.append("[Configurações do Android: " + textos.replace("\n", " ")[:80] + "] Voltar")
-            sh("input keyevent 4")
-            time.sleep(2)
-            continue
-        if re.search(r"(?i)escolher pasta|usar esta pasta|use this folder", textos):
-            return False, " > ".join(caminho) + " > PERGUNTOU A PASTA DE REGISTROS"
-        alvo = None
-        for p in (r"^(Eu concordo|I Agree)$", r"(?i)^(permitir|allow)$",
-                  r"^(Iniciar agora|Start now|Iniciar|Início|Start|Compartilhar tela|Share screen|Próxima|Next)$",
-                  r"^(Tela inteira|Compartilhar a tela inteira|Share entire screen|Entire screen)$", r"^OK$", r"^Iniciar Serviço$"):
-            alvo = next((x for x in nos if re.search(p, x[0])), None)
-            if alvo:
-                break
-        if not alvo:
-            caminho.append("(nada para tocar)")
-            time.sleep(3)
-            continue
-        caminho.append(alvo[0])
-        sh(f"input tap {alvo[1]} {alvo[2]}")
-        time.sleep(3)
-    return False, f"serviço={servico()} captura={captura()} " + " > ".join(caminho)
+def so_acessa():
+    """Não pede nada do compartilhamento, e nem o administrador do aparelho consegue ligar o serviço dele."""
+    d = sh(f"dumpsys package {PACOTE}")
+    pedidas = set(re.findall(r"^ +([\w.]+)", d.split("requested permissions:")[1].split("install permissions:")[0], re.M))
+    ligou = [s for s in ("MainService", "InputService", "FloatingWindowService")
+             if "not found" not in sh(f"am startservice -n {PACOTE}/com.carriez.flutter_hbb.{s}").lower()]
+    return pedidas == PERMISSOES and not ligou, f"a mais: {sorted(pedidas - PERMISSOES)}; a menos: {sorted(PERMISSOES - pedidas)}; serviços que existem: {ligou}"
 
 
-def continua_ligado():
-    time.sleep(20)
-    return bool(vivo() and servico() and captura()), f"processo={vivo()} serviço={servico()} captura={captura()}"
+def sem_compartilhar():
+    t = texto()
+    return "Abrir a Central" in t and not re.search(r"(?i)compartilhar|iniciar serviço|uso único|bate-papo", t), t[:200]
 
 
-def avisos():
-    d = sh(f"dumpsys package {PACOTE} | grep -m1 'POST_NOTIFICATIONS: granted'")
-    sh("cmd statusbar expand-notifications")
-    time.sleep(3)
-    foto(f"{n:02d}-aviso-aberto")
-    tem = f"pkg={PACOTE}" in sh("dumpsys notification --noredact | grep NotificationRecord")
-    sh("cmd statusbar collapse")
-    return "granted=true" in d and tem, f"{d.strip()}; aviso na barra: {tem}"
-
-
-def gira():
-    sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
-    time.sleep(5)
-    foto(f"{n:02d}-deitado")
-    a = (vivo(), servico(), captura())
-    sh("settings put system user_rotation 0")
-    time.sleep(4)
-    return all(a) and bool(vivo()), f"deitado: processo, serviço e captura = {a}"
-
-
-def parar():
-    antes = servico() and captura()
-    toca(r"^Parar serviço$", 10)
-    foto(f"{n:02d}-pergunta")
-    toca(r"^OK$", 10)
-    time.sleep(4)
-    return antes and bool(vivo()) and not servico() and not captura(), f"antes: ligado={antes}; processo={vivo()} serviço={servico()} captura={captura()}"
-
-
-def reinicia():
-    ligado = iniciar()
-    sh("sync")
-    adb("reboot")
-    time.sleep(10)
-    espera_ligar()
-    time.sleep(30)
-    return ligado[0] and not servico() and not captura(), f"antes: ligado={ligado[0]} ({ligado[1]}); depois: processo={vivo() or 'nenhum'} serviço={servico()} captura={captura()}"
+def nao_recebe():
+    """Ninguém entra: nenhuma porta aberta e nenhum registro no servidor. O link no fim prova que a contagem funciona."""
+    def pacotes():
+        return sum(int(x) for x in re.findall(r"^\s*(\d+) .*dpt:21116", sh("iptables -nvxL OUTPUT"), re.M))
+    for p in ("udp", "tcp"):
+        sh(f"iptables -I OUTPUT -p {p} --dport 21116")
+    time.sleep(20)  # a medição da rede que o programa faz ao abrir
+    antes = pacotes()
+    time.sleep(45)  # quem espera conexão se registra a cada 15 s
+    parado = pacotes() - antes
+    dono = sh(f"stat -c %u /data/data/{PACOTE}")
+    portas = [c[1].split(":")[1] for c in map(str.split, sh("cat /proc/net/tcp /proc/net/tcp6").splitlines()) if len(c) > 7 and c[3] == "0A" and c[7] == dono]
+    portas += [c[1].split(":")[1] for c in map(str.split, sh("cat /proc/net/udp /proc/net/udp6").splitlines()) if len(c) > 7 and c[7] == dono and int(c[1].split(":")[1], 16) in range(21115, 21120)]
+    abre_link(INVENTADO)
+    saiu = bool(acha(NAO_EXISTE, 60)) and pacotes() - antes > parado
+    return dono.isdigit() and not parado and not portas and saiu, f"pacotes de registro em 45 s: {parado}; portas abertas: {portas}; a saída funciona e é contada: {saiu}"
 
 
 def por_cima():
@@ -548,70 +492,12 @@ def voltar_na_pergunta():
     return PACOTE in frente, " / ".join(x[0] for x in tela())[:200]
 
 
-def pc_diz(saida_do_programa):
-    """O que o computador mostrou e registrou. A imagem da tela dele tem o número do celular: fica só o texto lido dela, sem algarismos."""
-    img = "/tmp/pc.png"
-    lido = subprocess.run(f"import -display :99 -window root {img} && convert {img} -resize 200% {img} && tesseract {img} - 2>/dev/null | tr '0-9' '#' | grep -v '^ *$'",
-                          shell=True, capture_output=True, text=True).stdout
-    janelas = subprocess.run("DISPLAY=:99 xwininfo -root -tree | grep -i peertopeer; pgrep -af '[i]nfosolutpeertopeer'", shell=True, capture_output=True, text=True).stdout
-    registro = subprocess.run("sudo find /root/.local/share/logs -name '*.log' -mmin -2 | while read f; do echo \"-- $f\"; sudo tail -n 60 \"$f\"; done", shell=True, capture_output=True, text=True).stdout
-    with open(saida_do_programa, encoding="utf-8", errors="replace") as f:
-        programa = f.read()[-6000:]
-    with open(f"{saida}/{n:02d}-computador.txt", "w", encoding="utf-8") as f:
-        f.write(limpa(f"== TELA\n{lido}\n== JANELAS\n{janelas}\n== PROGRAMA\n{programa}\n== REGISTRO\n{registro}"))
-
-
-def celular_compartilha():
-    sh(f"am force-stop {PACOTE}")
-    ligou = iniciar()
-    return ligou[0] and bool(acha(r"^Parar serviço$", 20)), ligou[1]
-
-
-def pc_entra_no_celular(com_senha=False, botao=None):
-    """O outro sentido: o computador pede para entrar no celular. Devolve (entrou, perguntou, a senha mudou)."""
-    def dado(padrao):
-        v = re.search(padrao, texto(), re.M)[1].replace(" ", "")
-        segredos.append(v)
-        print("::add-mask::" + v, flush=True)
-        return v
-    SENHA = r"Senha de uso único\n(\S+)$"
-    numero, senha = dado(r"ID\n(\d[\d ]{6,})$"), dado(SENHA)
-    with open("/tmp/pc.log", "w") as f:
-        subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--connect", numero, *(["--password", senha] if com_senha else [])], stdout=f, stderr=f)
-    no = acha(r"^Desconectar$" if com_senha else botao, 60)
-    perguntou = not com_senha and bool(no)
-    foto(f"{n:02d}-pedido")
-    pc_diz("/tmp/pc.log")
-    if perguntou:
-        sh(f"input tap {no[1]} {no[2]}")
-    entrou = bool(acha(r"^Desconectar$", 15))
-    foto(f"{n:02d}-depois")
-    subprocess.run(["sudo", "pkill", "-9", "-f", "[i]nfosolutpeertopeer.*--connect"])
-    time.sleep(40)  # quem entrou com a senha volta sem perguntar por 30 segundos
-    return entrou, perguntou, dado(SENHA) != senha
-
-
-def celular_recusa():
-    r = pc_entra_no_celular(botao=r"^Dispensar$")
-    return r[:2] == (False, True), f"entrou, perguntou, a senha mudou: {r}"
-
-
-def celular_aceita():
-    r = pc_entra_no_celular(botao=r"^Aceitar$")
-    return r[:2] == (True, True), f"entrou, perguntou, a senha mudou: {r}"
-
-
-def celular_pela_senha():
-    r = pc_entra_no_celular(com_senha=True)
-    return r[0] and r[2], f"entrou, perguntou, a senha mudou: {r}"
-
-
 BASICO = [
-    ("Instala", instala), ("Abre", abre), ("Link com o aplicativo fechado", link_fechado), ("Voltar depois do erro", volta_ao_inicio),
+    ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
+    ("Não mostra a tela de compartilhar", sem_compartilhar), ("Não recebe conexão", nao_recebe), ("Voltar ao início", volta_ao_inicio),
+    ("Link com o aplicativo fechado", link_fechado), ("Voltar depois do erro", volta_ao_inicio),
     ("Link com o aplicativo aberto", link_aberto), ("Segundo link com o erro na tela", segundo_link), ("Voltar de novo", volta_ao_inicio),
-    ("Voltar sai do aplicativo", voltar_sai), ("Compartilhar tela: iniciar", iniciar), ("Continua ligado depois de 20 s", continua_ligado),
-    ("Permissão e aviso na barra", avisos), ("Girar a tela compartilhando", gira), ("Parar", parar), ("Reiniciar não religa", reinicia),
-    ("Instalar por cima", por_cima),
+    ("Voltar sai do aplicativo", voltar_sai), ("Instalar por cima", por_cima),
 ]
 SESSAO = [
     ("Instala", instala), ("Computador de teste no ar", prepara_pc), ("Link repetido com o aplicativo fechado", link_frio_repetido),
@@ -622,10 +508,6 @@ SESSAO = [
     ("Outro número com a sessão viva", outro_numero_com_sessao_viva), ("Volta ao primeiro", liga), ("Senha trocada, link novo", senha_trocada),
     ("Link com a senha antiga", senha_antiga), ("Link certo depois da senha errada", liga), ("Computador caiu e voltou com outra senha", computador_caiu),
     ("Encerrado pelo Android e reaberto", encerrado_pelo_android), ("Link depois de encerrado", liga), ("Voltar com a pergunta aberta", voltar_na_pergunta), ("Link antes de sair", liga), ("Sair da sessão", sair_da_sessao),
-]
-CELULAR = [
-    ("Celular compartilha a tela", celular_compartilha), ("Celular recusa", celular_recusa), ("Celular aceita", celular_aceita),
-    ("Celular pela senha de uso único", celular_pela_senha),
 ]
 
 
@@ -638,7 +520,7 @@ def principal():
     espera_ligar()
     dados = {k: sh("getprop " + k) for k in ("ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abilist", "persist.sys.locale")}
     print(dados, flush=True)
-    for titulo, f in {"sessao": SESSAO + CELULAR, "celular": SESSAO[:2] + CELULAR}.get((sys.argv[3:] or [""])[0], BASICO):
+    for titulo, f in SESSAO if "sessao" in sys.argv[3:] else BASICO:
         passo(titulo, f)
     # Sem isto os programas do computador de teste seguram o roteiro até o limite de tempo.
     subprocess.run("sudo pkill -9 -f '[i]nfosolutpeertopeer.*--'; pkill -9 Xvfb", shell=True)
