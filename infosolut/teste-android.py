@@ -9,7 +9,10 @@ import xml.etree.ElementTree as ET
 PACOTE = "br.com.infosolut.peertopeer"
 # Seis algarismos: o programa só sorteia números de 9 ou mais, então não existe computador com estes.
 INVENTADO, OUTRO = "100001", "100002"
-INICIO = r"ID Remoto|Compartilhar Tela"
+INICIO = r"Abrir a Central|Compartilhar Tela"
+# Na volta ao acesso só vale "Conectando...": nada disto pode aparecer, nem de passagem.
+ERRO = r"Erro de|Reiniciado pelo parceiro|Reconectar|Abra de novo|Tempo esgotado|conectar novamente"
+NUMERO = r"(?<![\w.])(\d{9,10}|\d{1,3}( \d{3}){2,3})(?![\w.])"
 NAO_EXISTE = r"ID não existe"
 SERVICO = "MainService"
 
@@ -22,7 +25,8 @@ segredos = []  # o resultado é público: nada disto vai para arquivo nem para o
 def limpa(t):
     for s in segredos:
         t = t.replace(s, "***")
-    return t
+    t = re.sub(NUMERO, "***", t)
+    return re.sub(r"(Senha de uso único\n)\S+", r"\1***", t)
 
 
 def adb(*a, t=60):
@@ -84,11 +88,20 @@ def captura():
     return PACOTE in sh("dumpsys media_projection")
 
 
+def texto():
+    return "\n".join(no[0] for no in tela())
+
+
 def foto(nome):
-    with open(f"{saida}/{nome}.png", "wb") as f:
-        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout)
+    """Guarda os textos já limpos. Com número ou senha na tela, não guarda a imagem."""
+    antes = texto()
+    img = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+    depois = texto()
+    if limpa(antes) == antes and limpa(depois) == depois:
+        with open(f"{saida}/{nome}.png", "wb") as f:
+            f.write(img)
     with open(f"{saida}/{nome}.txt", "w", encoding="utf-8") as f:
-        f.write(limpa("\n---\n".join(no[0] for no in tela())))
+        f.write(limpa(depois))
 
 
 def passo(titulo, f):
@@ -189,8 +202,8 @@ def voltar_sai():
     return PACOTE not in f, f
 
 
-def iniciar(pasta=False):
-    """pasta: escolhe a pasta de registros que o programa pede; senão, volta. Vai tocando no que aparecer até o serviço ligar; a ordem dos avisos muda com a versão do Android."""
+def iniciar():
+    """Vai tocando no que aparecer até o serviço ligar; a ordem dos avisos muda com a versão do Android."""
     sh(f"am start -n {PACOTE}/com.carriez.flutter_hbb.MainActivity")
     toca(r"^Compartilhar Tela", 30)
     caminho = []
@@ -205,19 +218,10 @@ def iniciar(pasta=False):
             sh("input keyevent 4")
             time.sleep(2)
             continue
-        if not pasta and re.search(r"^Escolher pasta$", textos, re.M):
-            caminho.append("[pede a pasta de registros] Voltar")
-            sh("input keyevent 4")
-            time.sleep(3)
-            if "launcher" in sh("dumpsys activity activities | grep -m1 topResumedActivity"):
-                caminho.append("[VOLTAR SAIU DO APLICATIVO]")
-                pasta = True
-                sh(f"am start -n {PACOTE}/com.carriez.flutter_hbb.MainActivity")
-                toca(r"^Compartilhar Tela", 30)
-                time.sleep(2)
-            continue
+        if re.search(r"(?i)escolher pasta|usar esta pasta|use this folder", textos):
+            return False, " > ".join(caminho) + " > PERGUNTOU A PASTA DE REGISTROS"
         alvo = None
-        for p in (r"^Escolher pasta$", r"(?i)^(usar esta pasta|use this folder)$", r"^(Eu concordo|I Agree)$", r"(?i)^(permitir|allow)$",
+        for p in (r"^(Eu concordo|I Agree)$", r"(?i)^(permitir|allow)$",
                   r"^(Iniciar agora|Start now|Iniciar|Início|Start|Compartilhar tela|Share screen|Próxima|Next)$",
                   r"^(Tela inteira|Compartilhar a tela inteira|Share entire screen|Entire screen)$", r"^OK$", r"^Iniciar Serviço$"):
             alvo = next((x for x in nos if re.search(p, x[0])), None)
@@ -268,7 +272,7 @@ def parar():
 
 
 def reinicia():
-    ligado = iniciar(pasta=True)
+    ligado = iniciar()
     sh("sync")
     adb("reboot")
     time.sleep(10)
@@ -371,7 +375,7 @@ def link_frio():
     return liga()
 
 
-def sai_e_volta(segundos=20, troca_senha=False):
+def sai_e_volta(segundos=20, volta=recentes):
     antes = pc_saidas()
     adb("logcat", "-b", "events", "-c")
     sh("input keyevent 3")
@@ -379,20 +383,33 @@ def sai_e_volta(segundos=20, troca_senha=False):
     durante = pc_saidas()
     motivo = subprocess.run("sudo grep -rhoE 'Connection closed: .*' /root/.local/share/logs | tail -1", shell=True, capture_output=True, text=True).stdout.strip() if durante > antes else ""
     gelo = " ".join(re.findall(r"am_(?:un)?freeze", "\n".join(l for l in adb("logcat", "-b", "events", "-d").splitlines() if PACOTE in l)))
-    if troca_senha:
-        pc_senha()
-    recentes()
-    v = ve_o_pc(25 if troca_senha else 45)
-    return v[0], f"fora por {segundos} s; caiu enquanto estava fora: {durante > antes} {motivo} [{gelo}]; voltou em {v[1]} s; encerradas: {antes} > {pc_saidas()}; {v[2]}"
+    volta()
+    v = ve_o_pc()
+    return v[0] and not re.search(ERRO, v[2]), f"fora por {segundos} s; caiu enquanto estava fora: {durante > antes} {motivo} [{gelo}]; voltou em {v[1]} s; encerradas: {antes} > {pc_saidas()}; {v[2]}"
 
 
 def sai_60():
     return sai_e_volta(60)
 
 
-def sai_60_e_senha_muda():
-    """O caso do erro de senha: a sessão caiu em segundo plano e a senha do computador já é outra."""
-    return sai_e_volta(60, True)
+def senha_muda_e_volta_pelo_link():
+    def volta():
+        pc_senha()
+        abre_link(pc["id"], pc["senha"])
+    return sai_e_volta(20, volta)
+
+
+def senha_muda_e_volta_sozinho():
+    """Sem link não existe senha nova: ou o acesso não caiu, ou o aviso manda abrir de novo pela Central, sem pedir senha."""
+    antes = pc_saidas()
+    sh("input keyevent 3")
+    time.sleep(60)
+    pc_senha()
+    caiu = pc_saidas() > antes
+    recentes()
+    v = ve_o_pc(25)
+    certo = re.search(r"Abra de novo pela Central", v[2]) and not re.search(r"Reiniciado|conectar novamente", v[2]) if caiu else v[0]
+    return bool(certo), f"caiu: {caiu}; viu o computador: {v[0]}; {v[2]}"
 
 
 def sai_e_volta_pelo_icone():
@@ -405,9 +422,34 @@ def sai_e_volta_pelo_icone():
 
 
 def mesmo_link_com_sessao_viva():
+    antes = pc_saidas()
     sh("input keyevent 3")
     time.sleep(3)
-    return liga()
+    v = liga()
+    time.sleep(5)
+    return v[0] and pc_saidas() == antes, v[1]
+
+
+def link_repetido_e_depois_cai():
+    """O link novo chega com o acesso ligado, e a ligação cai depois: tem de religar com a senha dele."""
+    pc_senha()
+    antes = pc_saidas()
+    v = liga()
+    time.sleep(5)
+    ficou = v[0] and pc_saidas() == antes
+    sh("input keyevent 3")
+    sh("cmd connectivity airplane-mode enable")
+    time.sleep(5)
+    sh("cmd connectivity airplane-mode disable")
+    time.sleep(15)
+    recentes()
+    w = ve_o_pc()
+    for _ in range(45):
+        if pc_saidas() > antes:
+            break
+        time.sleep(1)
+    caiu = pc_saidas() > antes
+    return ficou and caiu and w[0] and not re.search(ERRO, w[2]), f"ficou na mesma ligação: {ficou}; caiu: {caiu}; voltou: {w}"
 
 
 def outro_numero_com_sessao_viva():
@@ -419,16 +461,18 @@ def outro_numero_com_sessao_viva():
 def senha_trocada():
     velha = pc["senha"]
     r = pc_senha()
-    v = liga()
+    v = link_frio()
     return v[0], f"{r}; {v[1]}; a antiga era outra: {velha != pc['senha']}"
 
 
 def senha_antiga():
     velha = pc["senha"]
     pc_senha()
+    sh(f"am force-stop {PACOTE}")  # com o acesso ligado, o link do mesmo computador só volta a ele
+    time.sleep(2)
     abre_link(pc["id"], velha)
-    no = acha(r"^Você deseja conectar novamente", 60)  # o título "Senha incorreta" só aparece na foto
-    return bool(no), no[0] if no else " / ".join(x[0] for x in tela())[:250]
+    no = acha(r"Abra de novo pela Central", 60)  # o título "Senha incorreta" só aparece na foto
+    return bool(no and acha(r"^Abrir a Central$", 5)), no[0] if no else " / ".join(x[0] for x in tela())[:250]
 
 
 def computador_caiu():
@@ -450,8 +494,9 @@ def encerrado_pelo_android():
     morto = not vivo()
     recentes()
     time.sleep(8)
-    t = " / ".join(x[0] for x in tela())[:250]
-    return morto and roxo() > 0.08, f"processo encerrado: {morto}; ao voltar pelos Recentes: {t}"
+    t = texto()
+    certo = "Abrir a Central" in t and "fechado com o acesso aberto" in t and "ID Remoto" not in t and limpa(t) == t
+    return morto and certo, f"processo encerrado: {morto}; ao voltar pelos Recentes: {t[:250]}"
 
 
 def link_enquanto_abre():
@@ -485,8 +530,9 @@ def sair_da_sessao():
     time.sleep(3)
     foto(f"{n:02d}-pergunta")
     toca(r"^OK$", 5)
-    time.sleep(3)
-    return bool(vivo()), "tela depois de sair: " + " / ".join(x[0] for x in tela())[:250]
+    time.sleep(12)
+    t = texto()
+    return bool(vivo()) and "Abrir a Central" in t and "Último acesso" not in t and limpa(t) == t, "tela depois de sair: " + t[:250]
 
 
 def voltar_na_pergunta():
@@ -501,25 +547,48 @@ def voltar_na_pergunta():
     return PACOTE in frente, " / ".join(x[0] for x in tela())[:200]
 
 
-def pc_acessa_o_celular():
-    """O outro sentido: o computador pede para entrar no celular, e o celular tem de perguntar antes."""
+def celular_compartilha():
     sh(f"am force-stop {PACOTE}")
     ligou = iniciar()
-    if not ligou[0] or not acha(r"^Parar serviço$", 20):
-        return False, "não ligou: " + ligou[1]
-    meu = re.search(r"^ID\n(\d[\d ]{6,})$", "\n".join(x[0] for x in tela()), re.M)[1].replace(" ", "")
-    segredos.append(meu)
-    print("::add-mask::" + meu, flush=True)
-    subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--connect", meu], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    no = acha(r"^(Aceitar|Accept)$", 60)
-    foto(f"{n:02d}-aceite")
-    subprocess.run(["import", "-display", ":99", "-window", "root", f"{saida}/{n:02d}-computador-antes.png"])
-    if not no:
-        return False, "o celular não perguntou: " + " / ".join(x[0] for x in tela())[:250]
-    sh(f"input tap {no[1]} {no[2]}")
-    time.sleep(12)
-    subprocess.run(["import", "-display", ":99", "-window", "root", f"{saida}/{n:02d}-computador-depois.png"])
-    return True, "pediu aceite; depois: " + " / ".join(x[0] for x in tela())[:250]
+    return ligou[0] and bool(acha(r"^Parar serviço$", 20)), ligou[1]
+
+
+def pc_entra_no_celular(com_senha=False, botao=None):
+    """O outro sentido: o computador pede para entrar no celular. Devolve (entrou, perguntou, a senha mudou)."""
+    def dado(padrao):
+        v = re.search(padrao, texto(), re.M)[1].replace(" ", "")
+        segredos.append(v)
+        print("::add-mask::" + v, flush=True)
+        return v
+    SENHA = r"Senha de uso único\n(\S+)$"
+    numero, senha = dado(r"ID\n(\d[\d ]{6,})$"), dado(SENHA)
+    subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--connect", numero, *(["--password", senha] if com_senha else [])],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    no = acha(r"^Desconectar$" if com_senha else botao, 60)
+    perguntou = not com_senha and bool(no)
+    foto(f"{n:02d}-pedido")
+    if perguntou:
+        sh(f"input tap {no[1]} {no[2]}")
+    entrou = bool(acha(r"^Desconectar$", 15))
+    foto(f"{n:02d}-depois")
+    subprocess.run(["sudo", "pkill", "-9", "-f", "[i]nfosolutpeertopeer.*--connect"])
+    time.sleep(40)  # quem entrou com a senha volta sem perguntar por 30 segundos
+    return entrou, perguntou, dado(SENHA) != senha
+
+
+def celular_recusa():
+    r = pc_entra_no_celular(botao=r"^Dispensar$")
+    return r[:2] == (False, True), f"entrou, perguntou, a senha mudou: {r}"
+
+
+def celular_aceita():
+    r = pc_entra_no_celular(botao=r"^Aceitar$")
+    return r[:2] == (True, True), f"entrou, perguntou, a senha mudou: {r}"
+
+
+def celular_pela_senha():
+    r = pc_entra_no_celular(com_senha=True)
+    return r[0] and r[2], f"entrou, perguntou, a senha mudou: {r}"
 
 
 BASICO = [
@@ -533,11 +602,13 @@ SESSAO = [
     ("Instala", instala), ("Computador de teste no ar", prepara_pc), ("Link repetido com o aplicativo fechado", link_frio_repetido),
     ("Link enquanto o aplicativo abre", link_enquanto_abre), ("Link abre o computador", link_frio), ("Sai e volta pelos Recentes", sai_e_volta),
     ("Sai e volta pelo ícone", sai_e_volta_pelo_icone), ("Fora por 60 s", sai_60),
-    ("Fora por 60 s e a senha muda", sai_60_e_senha_muda), ("Link novo depois disso", liga), ("Mesmo link com a sessão viva", mesmo_link_com_sessao_viva),
+    ("Fora por 20 s, a senha muda e volta pelo link", senha_muda_e_volta_pelo_link), ("A senha muda e volta sozinho", senha_muda_e_volta_sozinho),
+    ("Link novo depois disso", liga), ("Mesmo link com a sessão viva", mesmo_link_com_sessao_viva), ("Mesmo link e depois a ligação cai", link_repetido_e_depois_cai),
     ("Outro número com a sessão viva", outro_numero_com_sessao_viva), ("Volta ao primeiro", liga), ("Senha trocada, link novo", senha_trocada),
     ("Link com a senha antiga", senha_antiga), ("Link certo depois da senha errada", liga), ("Computador caiu e voltou com outra senha", computador_caiu),
     ("Encerrado pelo Android e reaberto", encerrado_pelo_android), ("Link depois de encerrado", liga), ("Voltar com a pergunta aberta", voltar_na_pergunta), ("Link antes de sair", liga), ("Sair da sessão", sair_da_sessao),
-    ("Computador acessa o celular", pc_acessa_o_celular),
+    ("Celular compartilha a tela", celular_compartilha), ("Celular recusa", celular_recusa), ("Celular aceita", celular_aceita),
+    ("Celular pela senha de uso único", celular_pela_senha),
 ]
 
 

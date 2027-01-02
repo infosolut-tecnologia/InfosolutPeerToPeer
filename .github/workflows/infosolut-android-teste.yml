@@ -83,7 +83,7 @@ jobs:
     name: Sessão no Android ${{ matrix.android }}
     if: ${{ !contains(github.event.head_commit.message, '[basico]') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
