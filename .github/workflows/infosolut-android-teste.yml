@@ -15,6 +15,10 @@ on:
         description: "Só o teste com um computador do outro lado"
         type: boolean
         default: false
+      teclado:
+        description: "Só o teclado, com um computador do outro lado"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,7 +31,7 @@ env:
 jobs:
   celular:
     name: Android ${{ matrix.android }}
-    if: ${{ !inputs.sessao && !contains(github.event.head_commit.message, '[sessao]') }}
+    if: ${{ !inputs.sessao && !inputs.teclado && !contains(github.event.head_commit.message, '[sessao]') && !contains(github.event.head_commit.message, '[teclado]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -115,7 +119,7 @@ jobs:
           (cd apk && sha256sum -c SHA256SUMS-arm64.txt)
           sudo iptables -I OUTPUT -p tcp -d portal.infosolut.com.br --dport 443 -j REJECT
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb x11-xserver-utils bc "$(find "$PWD/pc" -name '*.deb' | head -1)"
+          sudo apt-get install -yq xvfb x11-xserver-utils bc xdotool python3-gi gir1.2-gtk-3.0 "$(find "$PWD/pc" -name '*.deb' | head -1)"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -130,7 +134,7 @@ jobs:
           cores: 3
           ram-size: 4096M
           disable-animations: true
-          script: python3 infosolut/teste-android.py apk/*.apk saida sessao
+          script: python3 infosolut/teste-android.py apk/*.apk saida ${{ (inputs.teclado || contains(github.event.head_commit.message, '[teclado]')) && 'teclado' || 'sessao teclado' }}
 
       - name: Guardar fotos e registros
         if: always()

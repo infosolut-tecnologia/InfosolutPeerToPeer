@@ -1,6 +1,6 @@
 """Passa o APK do InfosolutPeerToPeer pelos passos do técnico num celular Android virtual (ver infosolut-android-teste.yml).
 
-Uso: teste-android.py <apk> <pasta de saída> [sessao]. Com "sessao", a própria máquina vira o computador acessado
+Uso: teste-android.py <apk> <pasta de saída> [sessao] [teclado]. Com "sessao" ou "teclado", a própria máquina vira o computador acessado
 (precisa do pacote Linux instalado), com senha sorteada na hora. Cada passo guarda foto, textos da tela e registro de erros.
 """
 import http.server, json, os, re, secrets, ssl, struct, subprocess, sys, threading, time
@@ -667,6 +667,312 @@ def voltar_na_pergunta():
     return PACOTE in frente, " / ".join(x[0] for x in tela())[:200]
 
 
+# ---- Teclado: o que se digita no Gboard em português tem de chegar igual a uma janela de texto do computador.
+JANELA = """
+import gi, os
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+j = Gtk.Window(); j.set_title("janela-de-teste"); j.set_default_size(1280, 720); j.move(0, 0)
+t = Gtk.TextView(); j.add(t); b = t.get_buffer()
+def grava(*_):
+    open("recebido.tmp", "w", encoding="utf-8").write(b.get_text(b.get_start_iter(), b.get_end_iter(), True)); os.replace("recebido.tmp", "recebido.txt")
+def olha():
+    if os.path.exists("comeca.txt"):
+        b.set_text(open("comeca.txt", encoding="utf-8").read()); os.remove("comeca.txt"); b.place_cursor(b.get_end_iter()); t.grab_focus(); grava()
+    return True
+b.connect("changed", grava); GLib.timeout_add(100, olha); j.show_all(); t.grab_focus(); grava(); Gtk.main()
+"""
+teclas = {}
+
+
+def chegou():
+    with open("recebido.txt", encoding="utf-8") as f:
+        return f.read()
+
+
+def espera_chegar(certo, t=12):
+    """Espera o texto parar de mudar e compara. `certo` é o texto ou uma função que diz se serve."""
+    fim, antes, igual = time.time() + t, None, 0
+    while time.time() < fim and igual < 4:
+        agora = chegou()
+        igual = igual + 1 if agora == antes else 0
+        antes = agora
+        time.sleep(0.5)
+    return (certo(antes) if callable(certo) else antes == certo), antes
+
+
+def le_teclas():
+    """Onde está cada tecla, pelo nome que o Gboard dá a ela na acessibilidade."""
+    sh("uiautomator dump --windows /sdcard/k.xml >/dev/null 2>&1")
+    x = adb("exec-out", "cat", "/sdcard/k.xml")
+    teclas.clear()
+    for no in re.findall(r"<node [^>]*inputmethod[^>]*>", x):
+        d = re.search(r'content-desc="([^"]*)"', no)[1] or re.search(r' text="([^"]*)"', no)[1]
+        b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]+)"', no)[1])))
+        if d:
+            teclas.setdefault(d, ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2))
+    return teclas
+
+
+def tecla(padrao):
+    for d, p in teclas.items():
+        if re.fullmatch(padrao, d, re.I):
+            return p
+    raise AssertionError(f"tecla {padrao} não achada em {list(teclas)[:60]}")
+
+
+ESPACO, APAGAR, ENTRA = r"espaço.*|space.*", r"apagar.*|excluir.*|delete.*|backspace.*", r"enter.*|inserir.*|retorno.*|nova linha|ir"
+
+
+def toca_tecla(padrao):
+    x, y = tecla(padrao)
+    sh(f"input tap {x} {y}")
+
+
+def digita(t, pausa=0.15):
+    for c in t:
+        toca_tecla(ESPACO if c == " " else ENTRA if c == "\n" else re.escape(c))
+        time.sleep(pausa)
+
+
+def segura(p, ms):
+    sh(f"input swipe {p[0]} {p[1]} {p[0]} {p[1]} {ms}")
+
+
+def teclado_na_tela():
+    return "mInputShown=true" in sh("dumpsys input_method")
+
+
+def abre_teclado(comeca=""):
+    """Fecha e abre o teclado, com a janela do computador já com este texto."""
+    if teclado_na_tela():
+        sh("input keyevent 4")
+        time.sleep(2)
+    with open("comeca.txt", "w", encoding="utf-8") as f:
+        f.write(comeca)
+    time.sleep(1)
+    sh("input tap 315 2337")
+    time.sleep(3)
+    return teclado_na_tela()
+
+
+def prepara_teclado():
+    liga()
+    tela_do_pc = {**os.environ, "DISPLAY": ":99", "GTK_IM_MODULE": "gtk-im-context-simple"}
+    with open("janela.py", "w", encoding="utf-8") as f:
+        f.write(JANELA)
+    subprocess.Popen(["/usr/bin/python3", "janela.py"], env=tela_do_pc)
+    time.sleep(4)
+    subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "janela-de-teste", "windowfocus"], env=tela_do_pc)
+    subprocess.run(["xdotool", "type", "ok"], env=tela_do_pc)
+    janela = espera_chegar("ok")
+    sh("settings put secure show_ime_with_hard_keyboard 1")
+    abriu = abre_teclado()
+    le_teclas()
+    foto(f"{n:02d}-teclado")
+    gboard = re.search(r"versionName=(\S+)", sh("dumpsys package com.google.android.inputmethod.latin"))
+    return janela[0] and abriu and len(teclas) > 20, f"janela: {janela}; teclado aberto: {abriu}; Gboard {gboard and gboard[1]}; teclas: {list(teclas)}"
+
+
+def confere(certo):
+    """Passo simples: abre o teclado, digita e compara."""
+    def f():
+        abre_teclado()
+        digita(certo)
+        ok, veio = espera_chegar(certo)
+        return ok, f"esperado {certo!r}, chegou {veio!r}"
+    return f
+
+
+def acentos():
+    abre_teclado()
+    for c in "aoec":
+        segura(tecla(c), 900)
+        time.sleep(0.6)
+    foto(f"{n:02d}-acentos")
+    ok, veio = espera_chegar(lambda v: bool(re.fullmatch("[áàâãä][óòôõö][éèêë]ç", v)))
+    return ok, f"chegou {veio!r}"
+
+
+def sugestao():
+    abre_teclado()
+    letras = dict(teclas)
+    digita("voce")
+    time.sleep(1)
+    le_teclas()
+    foto(f"{n:02d}-sugestao")
+    try:
+        toca_tecla("você.*")
+    finally:
+        ok, veio = espera_chegar(lambda v: v in ("você", "você "))
+        teclas.clear()
+        teclas.update(letras)
+    digita("nao")
+    ok2, veio2 = espera_chegar(lambda v: v.startswith("você ") and v[5:] in ("nao", "não"))
+    return ok and ok2, f"chegou {veio!r} e depois {veio2!r}"
+
+
+def correcao():
+    """Não dá para ler o que o Gboard trocou sozinho: aqui só fica anotado, sem reprovar."""
+    abre_teclado()
+    digita("voce esta ")
+    foto(f"{n:02d}-correcao")
+    return True, f"chegou {espera_chegar('')[1]!r}"
+
+
+def apaga_ao_abrir():
+    abre_teclado("xyz")
+    toca_tecla(APAGAR)
+    digita("abc")
+    ok, veio = espera_chegar("xyabc")
+    return ok, f"esperado 'xyabc', chegou {veio!r}"
+
+
+def segura_apagar():
+    abre_teclado()
+    digita("casa bola")
+    segura(tecla(APAGAR), 4000)
+    meio = espera_chegar("")
+    digita("ok")
+    ok, veio = espera_chegar("ok")
+    return meio[0] and ok, f"depois de segurar: {meio[1]!r}; depois de digitar ok: {veio!r}"
+
+
+def apaga_e_segue():
+    abre_teclado()
+    digita("bolas")
+    for _ in range(2):
+        toca_tecla(APAGAR)
+    digita("o a")
+    ok, veio = espera_chegar("bolo a")
+    return ok, f"esperado 'bolo a', chegou {veio!r}"
+
+
+def cursor_na_barra():
+    """Deslizar o dedo na barra de espaço anda com o cursor do teclado: acontece sem querer ao bater o espaço."""
+    notas, todos = [], True
+    for andou in (60, 110, 400):
+        abre_teclado()
+        digita("oi ")
+        x, y = tecla(ESPACO)
+        sh(f"input swipe {x} {y} {x - andou} {y} 500")
+        time.sleep(0.5)
+        digita("bom")
+        ok, veio = espera_chegar(lambda v: v in ["oi "[:i] + "bom" + "oi "[i:] for i in range(4)] + ["oi  bom"])
+        notas.append(f"{andou}: {veio!r}")
+        todos = todos and ok
+    return todos, "; ".join(notas)
+
+
+def emoji():
+    abre_teclado()
+    letras = dict(teclas)
+    toca_tecla(r".*emoji.*")
+    time.sleep(2)
+    le_teclas()
+    foto(f"{n:02d}-emoji")
+    try:
+        alvo = [d for d in teclas if re.match("[\U0001F300-\U0001FAFF]", d)] or [d for d in teclas if re.search(r"(?i)rosto|sorri|face", d)]
+        assert alvo, f"nenhum emoji em {list(teclas)[:60]}"
+        sh("input tap {} {}".format(*teclas[alvo[0]]))
+        ok, veio = espera_chegar(lambda v: len(v) >= 1)
+        toca_tecla(APAGAR)
+        ok2, veio2 = espera_chegar("")
+    finally:
+        teclas.clear()
+        teclas.update(letras)
+    return ok and ok2, f"emoji {alvo[0]!r}: chegou {veio!r}; depois de apagar {veio2!r}"
+
+
+def simbolos():
+    abre_teclado()
+    letras = dict(teclas)
+    digita("a")
+    toca_tecla(r".*(símbolos|symbol|\?123).*")
+    time.sleep(1)
+    le_teclas()
+    foto(f"{n:02d}-simbolos")
+    try:
+        for nome in ("1", "1", "2", "@|arroba.*", APAGAR, "5"):
+            toca_tecla(nome)
+        toca_tecla(r".*(letras|letter|abc).*")
+    finally:
+        teclas.clear()
+        teclas.update(letras)
+    ok, veio = espera_chegar("a1125")
+    return ok, f"esperado 'a1125', chegou {veio!r}"
+
+
+def dedos(t, baixo=0.03, alto=0.04):
+    """Toques direto na tela de vidro: o comando input é lento demais para imitar quem digita rápido."""
+    p = sh("getevent -pl")
+    aparelho = re.search(r'(/dev/input/event\d+)\s+name:\s+"virtio_input_multi_touch_1"(.*?)(?=add device|$)', p, re.S)
+    assert aparelho, p[:600]
+    mx, my = (int(re.search(rf"{e}.*?max (\d+)", aparelho[2])[1]) for e in ("ABS_MT_POSITION_X", "ABS_MT_POSITION_Y"))
+    w, h = map(int, re.search(r"(\d+)x(\d+)", sh("wm size")).groups())
+
+    def quadro(*evs):
+        return b"".join(struct.pack("<qqHHi", 0, 0, *e) for e in (*evs, (0, 0, 0)))
+    os.makedirs("dedos", exist_ok=True)
+    linhas = ["cd /data/local/tmp/dedos"]
+    for i, c in enumerate(t):
+        x, y = tecla(ESPACO if c == " " else re.escape(c))
+        with open(f"dedos/{i}d", "wb") as f:
+            f.write(quadro((3, 0x2F, 0), (3, 0x39, i + 1), (3, 0x35, x * mx // w), (3, 0x36, y * my // h), (3, 0x3A, 50), (1, 0x14A, 1)))
+        with open(f"dedos/{i}u", "wb") as f:
+            f.write(quadro((3, 0x2F, 0), (3, 0x39, -1), (1, 0x14A, 0)))
+        linhas.append(f"cat {i}d > {aparelho[1]}; sleep {baixo}; cat {i}u > {aparelho[1]}; sleep {alto}")
+    with open("dedos/vai.sh", "w", newline="\n") as f:
+        f.write("\n".join(linhas))
+    adb("root")
+    time.sleep(2)
+    adb("wait-for-device")
+    sh("mkdir -p /data/local/tmp/dedos")
+    adb("push", "dedos/.", "/data/local/tmp/dedos/")
+    ini = time.time()
+    sh("sh /data/local/tmp/dedos/vai.sh")
+    return round(len(t) / (time.time() - ini), 1)
+
+
+def rapida():
+    frase = "o rato roeu a roupa do rei de roma"
+    notas, certas = [], 0
+    for _ in range(3):
+        abre_teclado()
+        v = dedos(frase)
+        ok, veio = espera_chegar(frase, 20)
+        certas += ok
+        notas.append(f"{v} teclas/s: {veio!r}")
+    return certas == 3, "; ".join(notas)
+
+
+def teclado_fisico():
+    """Teclado ligado no celular, com o da tela aberto e fechado: letra, apagar, espaço e seta."""
+    def bate(*nomes):
+        for k in nomes:
+            adb("emu", "event", "send", f"EV_KEY:KEY_{k}:1")
+            time.sleep(0.05)
+            adb("emu", "event", "send", f"EV_KEY:KEY_{k}:0")
+            time.sleep(0.15)
+    notas, todos = [], True
+    for aberto in (True, False):
+        abre_teclado()
+        if not aberto:
+            sh("input keyevent 4")
+            time.sleep(2)
+        bate("A", "B", "C", "BACKSPACE", "SPACE", "D", "LEFT", "E")
+        ok, veio = espera_chegar("ab ed")
+        notas.append(f"da tela {'aberto' if aberto else 'fechado'}: {veio!r}")
+        todos = todos and ok
+    return todos, "esperado 'ab ed'; " + "; ".join(notas)
+
+
+TECLADO = [
+    ("Prepara o teclado", prepara_teclado), ("Letras e espaço", confere("ola mundo")), ("Acentos", acentos), ("Sugestão tocada", sugestao),
+    ("Correção automática", correcao), ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", apaga_e_segue),
+    ("Cursor pela barra de espaço", cursor_na_barra), ("Emoji", emoji), ("Espaço e Enter", confere("a b\nc")), ("Números e símbolos", simbolos),
+    ("Digitação rápida", rapida), ("Teclado físico", teclado_fisico),
+]
 BASICO = [
     ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
     ("Não mostra a tela de compartilhar", sem_compartilhar), ("Não recebe conexão", nao_recebe), ("Voltar ao início", volta_ao_inicio),
@@ -697,7 +1003,8 @@ def principal():
     espera_ligar()
     dados = {k: sh("getprop " + k) for k in ("ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abilist", "persist.sys.locale")}
     print(dados, flush=True)
-    for titulo, f in SESSAO if "sessao" in sys.argv[3:] else BASICO:
+    modos = sys.argv[3:]
+    for titulo, f in (SESSAO if "sessao" in modos else SESSAO[:3] if "teclado" in modos else BASICO) + (TECLADO if "teclado" in modos else []):
         passo(titulo, f)
     # Sem isto os programas do computador de teste seguram o roteiro até o limite de tempo.
     subprocess.run("sudo pkill -9 -f '[i]nfosolutpeertopeer.*--'; pkill -9 Xvfb", shell=True)
