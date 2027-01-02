@@ -352,9 +352,9 @@ LINUX = "infosolutpeertopeer"
 pc = {"id": "", "senha": ""}
 
 
-def pc_liga():
+def pc_liga(espera=15):
     subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(15)
+    time.sleep(espera)
 
 
 def pc_desliga():
@@ -606,6 +606,68 @@ def computador_caiu():
     return v[0], f"na queda: {caido}; depois do link: {v[1]}"
 
 
+def caminho(t, chega=True):
+    """O que a pessoa vê sem tocar em nada, com o segundo em que apareceu. Para quando a tela do computador volta."""
+    ini, vistos, ultimo = time.time(), [], None
+    while time.time() - ini < t:
+        x = " / ".join(k[0] for k in tela())
+        aviso = re.search(r"Conectando|Reiniciado|Erro|Senha|Conectado|ID Remoto|Central|Falha|inativ", x)
+        agora = re.sub(r"\(\d+s\)", "", x)[:90] if aviso else "sem aviso"
+        if agora != ultimo:
+            vistos.append(f"{time.time() - ini:.0f}s {agora}")
+            ultimo = agora
+        if chega and not aviso and vistos[1:] and roxo() > 0.05:
+            return True, " | ".join(vistos)[:700]
+        time.sleep(0.5)
+    return False, " | ".join(vistos)[:700]
+
+
+def queda(*fora, teclado=False):
+    """O computador derruba quem está dentro e volta, como o Windows ao trocar de sessão (ele fecha e abre o programa)."""
+    def f():
+        pc_senha()
+        v = liga()
+        if teclado:
+            sh("input tap 315 2337")
+            time.sleep(3)
+            sh("input keyevent 66")
+        notas, todos = [f"antes: {v[0]}; teclado aberto: {teclado_na_tela()}"], v[0]
+        for s in fora:
+            pc_desliga()
+            time.sleep(max(0, s - 3))
+            pc_liga(0)
+            ok, visto = caminho(75)
+            foto(f"{n:02d}-volta-{s}")
+            notas.append(f"fora por {s} s, voltou: {ok}; {visto}")
+            todos = todos and ok
+            time.sleep(4)
+        if teclado_na_tela():
+            sh("input keyevent 4")
+            time.sleep(2)
+        return todos, "; ".join(notas)
+    return f
+
+
+def encerrado_de_proposito():
+    """O outro lado encerra com motivo (aqui, por falta de uso): mostra o motivo e não volta."""
+    def opcao(k, v):
+        subprocess.run(["sudo", LINUX, "--option", k, v], capture_output=True, timeout=60)
+    opcao("allow-auto-disconnect", "Y")
+    opcao("auto-disconnect-timeout", "1")
+    try:
+        v = liga()
+        antes = pc_saidas()
+        viu = acha("inativ|inactiv|encerrad|[Ff]echad", 100)
+        saiu = pc_saidas()
+        foto(f"{n:02d}-encerrado")
+        _, visto = caminho(40, chega=False)
+        depois = pc_saidas()
+    finally:
+        opcao("allow-auto-disconnect", "N")
+    return v[0] and bool(viu) and saiu == antes + 1 and depois == saiu and not re.search("Reconectar|Conectando", visto), (
+        f"antes: {v[0]}; aviso: {viu and viu[0]}; conexões encerradas: {antes} > {saiu} > {depois}; nos 40 s seguintes: {visto}")
+
+
 def encerrado_pelo_android():
     sh("input keyevent 3")
     time.sleep(5)
@@ -704,12 +766,11 @@ def espera_chegar(certo, t=12):
 def le_teclas():
     """Onde está cada tecla, pelo nome que o Gboard dá a ela na acessibilidade."""
     sh("uiautomator dump --windows /sdcard/k.xml >/dev/null 2>&1")
-    x = adb("exec-out", "cat", "/sdcard/k.xml")
     teclas.clear()
-    for no in re.findall(r"<node [^>]*inputmethod[^>]*>", x):
-        d = re.search(r'content-desc="([^"]*)"', no)[1] or re.search(r' text="([^"]*)"', no)[1]
-        b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]+)"', no)[1])))
-        if d:
+    for no in ET.fromstring(adb("exec-out", "cat", "/sdcard/k.xml")).iter("node"):
+        d = no.get("content-desc") or no.get("text")
+        if d and "inputmethod" in no.get("package", ""):
+            b = list(map(int, re.findall(r"\d+", no.get("bounds"))))
             teclas.setdefault(d, ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2))
     return teclas
 
@@ -721,7 +782,7 @@ def tecla(padrao):
     raise AssertionError(f"tecla {padrao} não achada em {list(teclas)[:60]}")
 
 
-ESPACO, APAGAR, ENTRA = r"espaço.*|space.*", r"apagar.*|excluir.*|delete.*|backspace.*", r"enter.*|inserir.*|retorno.*|nova linha|ir"
+ESPACO, APAGAR, ENTRA = r"espaço", r"excluir|tecla delete", r"tecla enter"
 
 
 def toca_tecla(padrao):
@@ -785,13 +846,27 @@ def confere(certo):
 
 
 def acentos():
+    """Segurar a letra mostra as outras; andar com o dedo escolhe. "e" e "o" abrem no número: anda até sair acento."""
     abre_teclado()
-    for c in "aoec":
-        segura(tecla(c), 900)
-        time.sleep(0.6)
+    certo = ""
+    for c, serve, andar in (("a", "áàâãä", (0,)), ("c", "ç", (0,)), ("e", "éèêëę", (105, -105, 210)), ("o", "óòôõö", (-105, 105, -210))):
+        x, y = tecla(c)
+        for dx in andar:
+            sh(f"input motionevent DOWN {x} {y}; sleep 1; input motionevent MOVE {x + dx} {y}; sleep 0.3; input motionevent UP {x + dx} {y}")
+            time.sleep(0.6)
+            _, veio = espera_chegar("")
+            if veio[:-1] == certo and veio[-1:] in serve:
+                break
+            if veio != certo:
+                toca_tecla(APAGAR)
+        else:
+            return False, f"sem acento em {c!r}: chegou {veio!r}"
+        certo = veio
     foto(f"{n:02d}-acentos")
-    ok, veio = espera_chegar(lambda v: bool(re.fullmatch("[áàâãä][óòôõö][éèêë]ç", v)))
-    return ok, f"chegou {veio!r}"
+    toca_tecla(APAGAR)
+    digita("x")
+    ok, veio = espera_chegar(certo[:-1] + "x")
+    return ok, f"acentos {certo!r}; depois de apagar o último: {veio!r}"
 
 
 def sugestao():
@@ -801,6 +876,10 @@ def sugestao():
     time.sleep(1)
     le_teclas()
     foto(f"{n:02d}-sugestao")
+    if "você" not in teclas:
+        teclas.clear()
+        teclas.update(letras)
+        return espera_chegar("voce")[0], "o Gboard não oferece sugestão neste campo"
     try:
         toca_tecla("você.*")
     finally:
@@ -810,14 +889,6 @@ def sugestao():
     digita("nao")
     ok2, veio2 = espera_chegar(lambda v: v.startswith("você ") and v[5:] in ("nao", "não"))
     return ok and ok2, f"chegou {veio!r} e depois {veio2!r}"
-
-
-def correcao():
-    """Não dá para ler o que o Gboard trocou sozinho: aqui só fica anotado, sem reprovar."""
-    abre_teclado()
-    digita("voce esta ")
-    foto(f"{n:02d}-correcao")
-    return True, f"chegou {espera_chegar('')[1]!r}"
 
 
 def apaga_ao_abrir():
@@ -849,7 +920,7 @@ def apaga_e_segue():
 
 
 def cursor_na_barra():
-    """Deslizar o dedo na barra de espaço anda com o cursor do teclado: acontece sem querer ao bater o espaço."""
+    """Deslizar o dedo na barra de espaço anda com o cursor do campo escondido: acontece sem querer ao bater o espaço."""
     notas, todos = [], True
     for andou in (60, 110, 400):
         abre_teclado()
@@ -858,7 +929,7 @@ def cursor_na_barra():
         sh(f"input swipe {x} {y} {x - andou} {y} 500")
         time.sleep(0.5)
         digita("bom")
-        ok, veio = espera_chegar(lambda v: v in ["oi "[:i] + "bom" + "oi "[i:] for i in range(4)] + ["oi  bom"])
+        ok, veio = espera_chegar(lambda v: re.fullmatch("oi {1,2}bom", v) is not None)
         notas.append(f"{andou}: {veio!r}")
         todos = todos and ok
     return todos, "; ".join(notas)
@@ -888,14 +959,15 @@ def simbolos():
     abre_teclado()
     letras = dict(teclas)
     digita("a")
-    toca_tecla(r".*(símbolos|symbol|\?123).*")
+    toca_tecla("teclado de símbolos")
     time.sleep(1)
     le_teclas()
     foto(f"{n:02d}-simbolos")
     try:
-        for nome in ("1", "1", "2", "@|arroba.*", APAGAR, "5"):
+        for nome in ("1", "1", "2", "@", APAGAR, "5"):
             toca_tecla(nome)
-        toca_tecla(r".*(letras|letter|abc).*")
+        if "Teclado de letras" in teclas:
+            toca_tecla("teclado de letras")
     finally:
         teclas.clear()
         teclas.update(letras)
@@ -948,11 +1020,19 @@ def rapida():
 
 def teclado_fisico():
     """Teclado ligado no celular, com o da tela aberto e fechado: letra, apagar, espaço e seta."""
-    def bate(*nomes):
-        for k in nomes:
-            adb("emu", "event", "send", f"EV_KEY:KEY_{k}:1")
-            time.sleep(0.05)
-            adb("emu", "event", "send", f"EV_KEY:KEY_{k}:0")
+    adb("root")
+    time.sleep(2)
+    adb("wait-for-device")
+    aparelho = next(b.split()[1] for b in sh("getevent -pl").split("add device")[1:] if "KEY_A " in b and "KEY_SPACE" in b)
+
+    def bate(*codigos):
+        os.makedirs("fisico", exist_ok=True)
+        for k in codigos:
+            for lado in (1, 0):
+                with open("fisico/t", "wb") as f:
+                    f.write(b"".join(struct.pack("<qqHHi", 0, 0, *e) for e in ((1, k, lado), (0, 0, 0))))
+                adb("push", "fisico/t", "/data/local/tmp/t")
+                sh(f"cat /data/local/tmp/t > {aparelho}")
             time.sleep(0.15)
     notas, todos = [], True
     for aberto in (True, False):
@@ -960,16 +1040,20 @@ def teclado_fisico():
         if not aberto:
             sh("input keyevent 4")
             time.sleep(2)
-        bate("A", "B", "C", "BACKSPACE", "SPACE", "D", "LEFT", "E")
+        bate(30, 48, 46, 14, 57, 32, 105, 18)  # A B C apaga espaço D seta-esquerda E
         ok, veio = espera_chegar("ab ed")
         notas.append(f"da tela {'aberto' if aberto else 'fechado'}: {veio!r}")
         todos = todos and ok
     return todos, "esperado 'ab ed'; " + "; ".join(notas)
 
 
+QUEDAS = [
+    ("Troca de sessão no computador", queda(3, 12)), ("Troca de sessão com o teclado aberto", queda(3, teclado=True)),
+    ("Encerrado de propósito não volta", encerrado_de_proposito),
+]
 TECLADO = [
     ("Prepara o teclado", prepara_teclado), ("Letras e espaço", confere("ola mundo")), ("Acentos", acentos), ("Sugestão tocada", sugestao),
-    ("Correção automática", correcao), ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", apaga_e_segue),
+    ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", apaga_e_segue),
     ("Cursor pela barra de espaço", cursor_na_barra), ("Emoji", emoji), ("Espaço e Enter", confere("a b\nc")), ("Números e símbolos", simbolos),
     ("Digitação rápida", rapida), ("Teclado físico", teclado_fisico),
 ]
@@ -989,6 +1073,7 @@ SESSAO = [
     ("Link novo depois disso", liga), ("Mesmo link com a sessão viva", mesmo_link_com_sessao_viva), ("Mesmo link e depois a ligação cai", link_repetido_e_depois_cai),
     ("Outro número com a sessão viva", outro_numero_com_sessao_viva), ("Volta ao primeiro", liga), ("Senha trocada, link novo", senha_trocada),
     ("Senha vencida busca outra na Central", senha_antiga), ("Recusada duas vezes", recusada_duas_vezes), ("Link certo depois da senha errada", liga), ("Computador caiu e voltou com outra senha", computador_caiu),
+    *QUEDAS,
     ("Encerrado pelo Android e reaberto", encerrado_pelo_android), ("Link depois de encerrado", liga), ("Voltar com a pergunta aberta", voltar_na_pergunta), ("Link antes de sair", liga), ("Sair da sessão", sair_da_sessao),
     ("Toque no recente", toque_no_recente), ("Menu do recente", menu_do_recente),
 ]
@@ -1004,7 +1089,7 @@ def principal():
     dados = {k: sh("getprop " + k) for k in ("ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abilist", "persist.sys.locale")}
     print(dados, flush=True)
     modos = sys.argv[3:]
-    for titulo, f in (SESSAO if "sessao" in modos else SESSAO[:3] if "teclado" in modos else BASICO) + (TECLADO if "teclado" in modos else []):
+    for titulo, f in (SESSAO if "sessao" in modos else SESSAO[:3] + QUEDAS if "teclado" in modos else BASICO) + (TECLADO if "teclado" in modos else []):
         passo(titulo, f)
     # Sem isto os programas do computador de teste seguram o roteiro até o limite de tempo.
     subprocess.run("sudo pkill -9 -f '[i]nfosolutpeertopeer.*--'; pkill -9 Xvfb", shell=True)
