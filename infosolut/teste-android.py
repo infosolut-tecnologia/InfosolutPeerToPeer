@@ -180,8 +180,8 @@ def voltar_sai():
     return PACOTE not in f, f
 
 
-def iniciar():
-    """Vai tocando no que aparecer até o serviço ligar; a ordem dos avisos muda com a versão do Android."""
+def iniciar(pasta=False):
+    """pasta: escolhe a pasta de registros que o programa pede; senão, volta. Vai tocando no que aparecer até o serviço ligar; a ordem dos avisos muda com a versão do Android."""
     sh(f"am start -n {PACOTE}/com.carriez.flutter_hbb.MainActivity")
     toca(r"^Compartilhar Tela", 30)
     caminho = []
@@ -196,8 +196,13 @@ def iniciar():
             sh("input keyevent 4")
             time.sleep(2)
             continue
+        if not pasta and re.search(r"^Escolher pasta$", textos, re.M):
+            caminho.append("[pede a pasta de registros] Voltar")
+            sh("input keyevent 4")
+            time.sleep(3)
+            continue
         alvo = None
-        for p in (r"^(Eu concordo|I Agree)$", r"^(Permitir|Allow)$", r"^(Tela inteira|Compartilhar a tela inteira|Share entire screen|Entire screen)$",
+        for p in (r"^Escolher pasta$", r"(?i)^(usar esta pasta|use this folder)$", r"^(Eu concordo|I Agree)$", r"(?i)^(permitir|allow)$", r"^(Tela inteira|Compartilhar a tela inteira|Share entire screen|Entire screen)$",
                   r"^(Iniciar agora|Start now|Iniciar|Start|Compartilhar tela|Share screen|Próxima|Next)$", r"^OK$", r"^Iniciar Serviço$"):
             alvo = next((x for x in nos if re.search(p, x[0])), None)
             if alvo:
@@ -238,21 +243,22 @@ def gira():
 
 
 def parar():
+    antes = servico() and captura()
     toca(r"^Parar serviço$", 10)
     foto(f"{n:02d}-pergunta")
     toca(r"^OK$", 10)
     time.sleep(4)
-    return bool(vivo()) and not servico() and not captura(), f"processo={vivo()} serviço={servico()} captura={captura()}"
+    return antes and bool(vivo()) and not servico() and not captura(), f"antes: ligado={antes}; processo={vivo()} serviço={servico()} captura={captura()}"
 
 
 def reinicia():
-    ligado = iniciar()
+    ligado = iniciar(pasta=True)
     sh("sync")
     adb("reboot")
     time.sleep(10)
     espera_ligar()
     time.sleep(30)
-    return ligado[0] and not servico() and not captura(), f"antes: ligado={ligado[0]}; depois: processo={vivo() or 'nenhum'} serviço={servico()} captura={captura()}"
+    return ligado[0] and not servico() and not captura(), f"antes: ligado={ligado[0]} ({ligado[1]}); depois: processo={vivo() or 'nenhum'} serviço={servico()} captura={captura()}"
 
 
 def por_cima():
