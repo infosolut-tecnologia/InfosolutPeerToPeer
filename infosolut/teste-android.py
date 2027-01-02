@@ -650,10 +650,12 @@ def queda(*fora, teclado=False):
 
 def encerrado_de_proposito():
     """O outro lado encerra com motivo (aqui, por falta de uso): mostra o motivo e não volta."""
-    def opcao(k, v):
-        subprocess.run(["sudo", LINUX, "--option", k, v], capture_output=True, timeout=60)
-    opcao("allow-auto-disconnect", "Y")
-    opcao("auto-disconnect-timeout", "1")
+    def opcoes(comando):
+        pc_desliga()
+        r = subprocess.run("sudo sh -c 'f=$(find /root/.config -iname \"infosolut*2.toml\" | head -1); " + comando + " \"$f\"; grep -c auto-disconnect \"$f\"'", shell=True, capture_output=True, text=True)
+        pc_liga()
+        return r.stdout.strip() + r.stderr.strip()[-200:]
+    pos = opcoes("grep -q \"^.options.\" \"$f\" || echo \"[options]\" >> \"$f\"; sed -i \"/^.options.$/a allow-auto-disconnect = \\\"Y\\\"\\nauto-disconnect-timeout = \\\"1\\\"\"")
     try:
         v = liga()
         antes = pc_saidas()
@@ -663,9 +665,9 @@ def encerrado_de_proposito():
         _, visto = caminho(40, chega=False)
         depois = pc_saidas()
     finally:
-        opcao("allow-auto-disconnect", "N")
+        opcoes("sed -i /auto-disconnect/d")
     return v[0] and bool(viu) and saiu == antes + 1 and depois == saiu and not re.search("Reconectar|Conectando", visto), (
-        f"antes: {v[0]}; aviso: {viu and viu[0]}; conexões encerradas: {antes} > {saiu} > {depois}; nos 40 s seguintes: {visto}")
+        f"opções gravadas: {pos}; antes: {v[0]}; aviso: {viu and viu[0]}; conexões encerradas: {antes} > {saiu} > {depois}; nos 40 s seguintes: {visto}")
 
 
 def encerrado_pelo_android():
@@ -823,7 +825,10 @@ def prepara_teclado():
     with open("janela.py", "w", encoding="utf-8") as f:
         f.write(JANELA)
     subprocess.Popen(["/usr/bin/python3", "janela.py"], env=tela_do_pc)
-    time.sleep(4)
+    fim = time.time() + 40
+    while not os.path.exists("recebido.txt") and time.time() < fim:
+        time.sleep(1)
+    time.sleep(2)
     subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "janela-de-teste", "windowfocus"], env=tela_do_pc)
     subprocess.run(["xdotool", "type", "ok"], env=tela_do_pc)
     janela = espera_chegar("ok")

@@ -9,9 +9,9 @@ import 'package:flutter/widgets.dart';
 // rustdesk/rustdesk#14495 (o campo trata apagar e Enter do teclado da tela).
 
 /// Texto que fica antes do que a pessoa digita, para o apagar funcionar sempre.
-/// Números colados na palavra deixam o teclado sem o que corrigir ou sugerir, como
-/// no RustDesk. Alternados, mostram onde entrou uma letra fora do lugar.
-final inicioDoTeclado = '12' * 512;
+/// Só linhas vazias: o teclado da Samsung tomava o "1111..." do RustDesk por uma
+/// palavra, mostrava nas sugestões e levava o cursor para o começo dela.
+final inicioDoTeclado = '\n' * 1024;
 
 /// O que mandar ao computador quando o campo muda.
 /// [guarda]: quanto do [inicio] ainda estava no campo; [digitado]: o resto dele.
@@ -27,17 +27,6 @@ final inicioDoTeclado = '12' * 512;
   var g = 0;
   while (g < guarda && g < campo.length && campo[g] == inicio[g]) {
     g++;
-  }
-
-  // Colou por cima de tudo (painel de copiar e colar): só entra o texto novo.
-  if (g == 0 && campo.isNotEmpty && guarda > 0) {
-    return (
-      apaga: 0,
-      escreve: campo,
-      guarda: inicio.length,
-      digitado: campo,
-      repor: true
-    );
   }
 
   if (g < campo.length && g < guarda) {
@@ -64,7 +53,29 @@ final inicioDoTeclado = '12' * 512;
     }
   }
 
+  // Colou por cima de tudo (painel de copiar e colar): só entra o texto novo.
+  if (g == 0 && campo.isNotEmpty && guarda > 0) {
+    return (
+      apaga: 0,
+      escreve: campo,
+      guarda: inicio.length,
+      digitado: campo,
+      repor: true
+    );
+  }
+
   final novo = campo.substring(g);
+  final linhas = novo.length - digitado.length;
+  if (digitado.isNotEmpty && linhas > 0 && novo == '\n' * linhas + digitado) {
+    // Enter com o cursor fora do fim: no início só há linhas, e não dá para ver onde entrou.
+    return (
+      apaga: 0,
+      escreve: '\n' * linhas,
+      guarda: inicio.length,
+      digitado: digitado + '\n' * linhas,
+      repor: true
+    );
+  }
   final a = digitado.characters.toList();
   final b = novo.characters.toList();
   var igual = 0;
@@ -79,6 +90,64 @@ final inicioDoTeclado = '12' * 512;
     digitado: novo,
     repor: g < inicio.length ~/ 2 || (g < guarda && novo.isNotEmpty),
   );
+}
+
+/// O campo escondido que recebe o teclado da tela.
+class TecladoDaTela {
+  TecladoDaTela(this.manda) {
+    campo.addListener(_cursorNoFim);
+    comeca();
+  }
+
+  /// Quantas letras apagar no computador e o que escrever depois.
+  final void Function(int apaga, String escreve) manda;
+  final campo = TextEditingController();
+  int _guarda = 0;
+  String _digitado = '';
+
+  void comeca() {
+    _digitado = '';
+    _repoe();
+  }
+
+  void mudou(String texto) {
+    final d = diferencaDoTeclado(
+        inicio: inicioDoTeclado,
+        guarda: _guarda,
+        digitado: _digitado,
+        campo: texto);
+    _guarda = d.guarda;
+    _digitado = d.digitado;
+    manda(d.apaga, d.escreve);
+    if (d.repor) _repoe();
+  }
+
+  /// O teclado pode andar com o cursor deste campo (dedo na barra de espaço,
+  /// defeito da Samsung) sem a pessoa ver; no computador ele está no fim, e é no
+  /// fim que a próxima letra entra. Trecho selecionado fica: há teclado que apaga assim.
+  void _cursorNoFim() {
+    final s = campo.selection;
+    final fim = campo.text.length;
+    if (s.isValid && s.isCollapsed && s.baseOffset != fim) {
+      campo.value = campo.value
+          .copyWith(selection: TextSelection.collapsed(offset: fim));
+    }
+  }
+
+  void _repoe() {
+    final v = campo.value;
+    final texto = inicioDoTeclado + _digitado;
+    final palavra = v.isComposingRangeValid ? v.composing.textInside(v.text) : '';
+    _guarda = inicioDoTeclado.length;
+    campo.value = TextEditingValue(
+      text: texto,
+      selection: TextSelection.collapsed(offset: texto.length),
+      // A palavra que o teclado ainda monta continua sendo dele.
+      composing: palavra.isNotEmpty && _digitado.endsWith(palavra)
+          ? TextRange(start: texto.length - palavra.length, end: texto.length)
+          : TextRange.empty,
+    );
+  }
 }
 
 /// Tecla do teclado da tela que mexe no texto: vem sem código físico

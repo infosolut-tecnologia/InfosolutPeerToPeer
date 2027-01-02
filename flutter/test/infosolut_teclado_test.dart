@@ -1,5 +1,5 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_hbb/models/infosolut_teclado.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -104,17 +104,21 @@ void main() {
   });
 
   test('cursor fora do fim: entra a tecla tocada, não a última letra', () {
-    for (var onde = 0; onde <= 8; onde++) {
-      for (final t in ['x', ' ', '1', '\n', 'bom']) {
-        final m = _Mesa()..digita('oi ');
-        final fim = m.campo.length;
-        m.poeEm(fim - onde, t);
-        expect(
-            m.computador,
-            onde <= 3
-                ? 'oi '.substring(0, 3 - onde) + t + 'oi '.substring(3 - onde)
-                : 'oi $t',
-            reason: '$onde letras antes do fim, tecla "$t"');
+    for (final escrito in ['oi ', 'oi']) {
+      final n = escrito.length;
+      final fim = inicioDoTeclado.length + n;
+      for (final onde in [0, 1, 500, for (var i = fim - 8; i <= fim; i++) i]) {
+        for (final t in ['x', ' ', '1', '\n', 'bom']) {
+          final m = _Mesa()..digita(escrito);
+          m.poeEm(onde, t);
+          final i = onde - inicioDoTeclado.length;
+          expect(
+              m.computador,
+              i < 0 || (i == 0 && t == '\n')
+                  ? escrito + t
+                  : escrito.substring(0, i) + t + escrito.substring(i),
+              reason: 'cursor em $onde, tecla "$t"');
+        }
       }
     }
   });
@@ -139,6 +143,113 @@ void main() {
     expect(m.computador, 'antes texto colado');
     m.digita('!');
     expect(m.computador, 'antes texto colado!');
+  });
+
+  group('campo de verdade, com o teclado movendo o cursor', () {
+    late String computador;
+    late TecladoDaTela teclado;
+
+    Future<void> abre(WidgetTester tester, [String comeca = '']) async {
+      computador = comeca;
+      teclado = TecladoDaTela((apaga, escreve) => computador =
+          computador.characters.skipLast(apaga).string + escreve);
+      await tester.pumpWidget(MaterialApp(
+          home: Material(
+              child: TextField(
+                  controller: teclado.campo,
+                  maxLines: null,
+                  autocorrect: false,
+                  onChanged: teclado.mudou))));
+      await tester.showKeyboard(find.byType(TextField));
+    }
+
+    /// O que o teclado do celular faz: mexe no texto que ele vê, no cursor dele.
+    TextEditingValue poe(TextEditingValue v, String t) => TextEditingValue(
+        text: v.text.replaceRange(v.selection.start, v.selection.end, t),
+        selection:
+            TextSelection.collapsed(offset: v.selection.start + t.length));
+    TextEditingValue tira(TextEditingValue v) => TextEditingValue(
+        text: v.text.replaceRange(v.selection.start - 1, v.selection.end, ''),
+        selection: TextSelection.collapsed(offset: v.selection.start - 1));
+    TextEditingValue cursorEm(TextEditingValue v, int i) =>
+        v.copyWith(selection: TextSelection.collapsed(offset: i));
+
+    Future<void> manda(WidgetTester tester, TextEditingValue v) async {
+      tester.testTextInput.updateEditingValue(v);
+      await tester.pump();
+      expect(teclado.campo.selection.baseOffset, teclado.campo.text.length);
+    }
+
+    Future<void> digita(WidgetTester tester, String t) async {
+      for (final c in t.characters) {
+        await manda(tester, poe(teclado.campo.value, c));
+      }
+    }
+
+    Future<void> apaga(WidgetTester tester, int vezes) async {
+      for (var i = 0; i < vezes; i++) {
+        await manda(tester, tira(teclado.campo.value));
+      }
+    }
+
+    // O vídeo do defeito: digita, apaga várias vezes, o cursor vai para o começo e a digitação segue.
+    for (final ultimo in ['outros ', 'outros']) {
+      testWidgets('o vídeo, parando em "$ultimo"', (tester) async {
+        await abre(tester, 'faça ');
+        await digita(tester, 'outros tes');
+        await apaga(tester, 1);
+        await digita(tester, ' ');
+        await apaga(tester, 1);
+        await digita(tester, 'ste');
+        await apaga(tester, 'outros teste'.length - ultimo.length);
+        expect(computador, 'faça $ultimo');
+        await manda(tester, cursorEm(teclado.campo.value, 0));
+        await digita(tester, 'de nele outros teste');
+        expect(computador, 'faça ${ultimo}de nele outros teste');
+      });
+
+      testWidgets('a tecla chega junto com o cursor no começo, "$ultimo"',
+          (tester) async {
+        await abre(tester);
+        await digita(tester, ultimo);
+        // Sem esperar o aplicativo devolver o cursor ao fim.
+        final noComeco = cursorEm(teclado.campo.value, 0);
+        tester.testTextInput.updateEditingValue(noComeco);
+        await manda(tester, poe(noComeco, 'd'));
+        expect(computador, '${ultimo}d');
+        await digita(tester, 'e\n');
+        expect(computador, '${ultimo}de\n');
+      });
+    }
+
+    testWidgets('apagar além do digitado e depois escrever', (tester) async {
+      await abre(tester, 'xyz');
+      await digita(tester, 'a');
+      await apaga(tester, 3);
+      await manda(tester, cursorEm(teclado.campo.value, 0));
+      await digita(tester, 'ok');
+      expect(computador, 'xok');
+    });
+
+    testWidgets('a palavra que o teclado ainda monta não repete', (tester) async {
+      await abre(tester);
+      await digita(tester, 'oi ');
+      final v = cursorEm(teclado.campo.value, 0);
+      tester.testTextInput.updateEditingValue(v);
+      await manda(
+          tester,
+          poe(v, 'd').copyWith(composing: const TextRange(start: 0, end: 1)));
+      final c = teclado.campo.value;
+      expect(c.composing.textInside(c.text), 'd');
+      await manda(
+          tester,
+          TextEditingValue(
+              text: c.composing.textBefore(c.text) + 'de',
+              selection: TextSelection.collapsed(offset: c.text.length + 1),
+              composing: TextRange(
+                  start: c.composing.start, end: c.composing.end + 1)));
+      expect(computador, 'oi de');
+    });
   });
 
   test('só as teclas da tela que mexem no texto ficam com o campo', () {
