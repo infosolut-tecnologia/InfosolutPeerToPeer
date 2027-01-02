@@ -195,7 +195,7 @@ def iniciar(pasta=False):
     toca(r"^Compartilhar Tela", 30)
     caminho = []
     for i in range(25):
-        if servico() and captura():
+        if caminho and servico() and captura():
             return True, " > ".join(caminho)
         nos = tela()
         foto(f"{n:02d}-aviso-{i:02d}")
@@ -322,13 +322,17 @@ def roxo():
 
 
 def ve_o_pc(t=45):
-    """Espera a tela do computador, sem nada por cima. Devolve (viu, segundos, textos)."""
-    ini = time.time()
+    """Espera a tela do computador, sem janela nenhuma por cima. Devolve (viu, segundos, o que apareceu no caminho)."""
+    ini, vistos = time.time(), []
     while time.time() - ini < t:
-        if roxo() > 0.08 and not re.search("Conectando", "\n".join(x[0] for x in tela())):
-            return True, round(time.time() - ini, 1), ""
+        textos = re.sub(r"\(\d+s\)", "", " / ".join(x[0] for x in tela()))[:120]
+        if textos and textos not in vistos:
+            vistos.append(textos)
+            foto(f"{n:02d}-no-caminho-{len(vistos)}")
+        if not textos and roxo() > 0.08:
+            return True, round(time.time() - ini, 1), " | ".join(vistos)
         time.sleep(0.5)
-    return False, t, " / ".join(x[0] for x in tela())[:250]
+    return False, t, " | ".join(vistos)[:400]
 
 
 def liga(senha=None, numero=None):
@@ -501,8 +505,8 @@ def pc_acessa_o_celular():
     """O outro sentido: o computador pede para entrar no celular, e o celular tem de perguntar antes."""
     sh(f"am force-stop {PACOTE}")
     ligou = iniciar()
-    if not ligou[0]:
-        return ligou
+    if not ligou[0] or not acha(r"^Parar serviço$", 20):
+        return False, "não ligou: " + ligou[1]
     meu = next(re.sub(" ", "", x[0]) for x in tela() if re.fullmatch(r"\d[\d ]{6,}", x[0]))
     segredos.append(meu)
     print("::add-mask::" + meu, flush=True)
