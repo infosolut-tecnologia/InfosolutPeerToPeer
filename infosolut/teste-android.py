@@ -807,6 +807,8 @@ def chegou():
 
 def teclas_do_pc():
     """O que o X entregou à janela: separa letra que não saiu do celular de letra que o computador de teste perdeu."""
+    if not os.path.exists("teclas-do-pc.txt"):
+        return "a janela de texto ainda não abriu"
     with open("teclas-do-pc.txt", encoding="utf-8") as f:
         return f.read()
 
@@ -1086,28 +1088,45 @@ def rapida():
     return certas == 3, "; ".join(notas)
 
 
-def teclado_fisico():
-    """Teclado ligado no celular, com o da tela aberto e fechado: letra, apagar, espaço e seta."""
+def bate(*codigos):
+    """Teclas de um teclado ligado no celular."""
     adb("root")
     time.sleep(2)
     adb("wait-for-device")
     aparelho = next(b.split()[1] for b in sh("getevent -pl").split("add device")[1:] if "KEY_A " in b and "KEY_SPACE" in b)
+    os.makedirs("fisico", exist_ok=True)
+    for k in codigos:
+        for lado in (1, 0):
+            with open("fisico/t", "wb") as f:
+                f.write(b"".join(struct.pack("<qqHHi", 0, 0, *e) for e in ((1, k, lado), (0, 0, 0))))
+            adb("push", "fisico/t", "/data/local/tmp/t")
+            sh(f"cat /data/local/tmp/t > {aparelho}")
+        time.sleep(0.15)
 
-    def bate(*codigos):
-        os.makedirs("fisico", exist_ok=True)
-        for k in codigos:
-            for lado in (1, 0):
-                with open("fisico/t", "wb") as f:
-                    f.write(b"".join(struct.pack("<qqHHi", 0, 0, *e) for e in ((1, k, lado), (0, 0, 0))))
-                adb("push", "fisico/t", "/data/local/tmp/t")
-                sh(f"cat /data/local/tmp/t > {aparelho}")
-            time.sleep(0.15)
+
+FISICO = (30, 48, 46, 14, 57, 32, 105, 18)  # A B C apaga espaço D seta-esquerda E: "ab ed"
+
+
+def fisico_em_outro_programa():
+    """A mesma sequência na busca das Configurações, só para comparar: erro aqui não é do nosso aplicativo."""
+    sh("am start -a android.settings.APP_SEARCH_SETTINGS")
+    time.sleep(5)
+    bate(*FISICO)
+    time.sleep(3)
+    foto(f"{n:02d}-busca")
+    visto = [x[0] for x in tela()][:3]
+    v = liga()
+    return v[0], f"na busca das Configurações, esperado 'ab ed': {visto}"
+
+
+def teclado_fisico():
+    """Teclado ligado no celular, com o da tela aberto e fechado: letra, apagar, espaço e seta."""
     notas, todos = [], True
     for aberto in (True, False):
         abre_teclado()
         if not aberto:
             fecha_teclado()
-        bate(30, 48, 46, 14, 57, 32, 105, 18)  # A B C apaga espaço D seta-esquerda E
+        bate(*FISICO)
         ok, veio = espera_chegar("ab ed")
         notas.append(f"da tela {'aberto' if aberto else 'fechado'}: {veio!r}")
         todos = todos and ok
@@ -1115,14 +1134,14 @@ def teclado_fisico():
 
 
 QUEDAS = [
-    ("Troca de sessão no computador", queda(3, 12)), ("Troca de sessão com o teclado aberto", queda(3, teclado=True)),
+    ("Troca de sessão no computador", queda(3, 12)), ("Troca de sessão com o teclado aberto", vezes(4, queda(3, teclado=True))),
     ("Encerrado de propósito não volta", encerrado_de_proposito),
 ]
 TECLADO = [
     ("Prepara o teclado", prepara_teclado), ("Letras e espaço", confere("ola mundo")), ("Acentos", acentos), ("Sugestão tocada", vezes(4, sugestao)),
     ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", vezes(6, apaga_e_segue)),
     ("Cursor pela barra de espaço", cursor_na_barra), ("Emoji", emoji), ("Espaço e Enter", confere("a b\nc")), ("Números e símbolos", simbolos),
-    ("Digitação rápida", rapida), ("Teclado físico", vezes(4, teclado_fisico)),
+    ("Digitação rápida", rapida), ("Teclado físico em outro programa", fisico_em_outro_programa), ("Teclado físico", vezes(4, teclado_fisico)),
 ]
 BASICO = [
     ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
