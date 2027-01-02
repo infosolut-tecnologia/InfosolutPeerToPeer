@@ -674,7 +674,8 @@ def atende(c):
 s = socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1]); s.listen()
 while True:
-    threading.Thread(target=atende, args=(s.accept()[0],), daemon=True).start()
+    c = s.accept()[0]; print("o acesso achou a janela", flush=True)
+    threading.Thread(target=atende, args=(c,), daemon=True).start()
 """
 
 
@@ -703,6 +704,9 @@ def encerrado_de_proposito():
         foto(f"{n:02d}-encerrado")
         _, visto = caminho(60, chega=False)
         depois = pc_saidas()
+        if not viu:
+            registro = subprocess.run("sudo sh -c 'cat $(ls -t $(find /root/.local/share/logs -name \"*.log\") | head -2)' | grep -vE 'HTTP|Audit|audit|TCP proxy|eartbeat|reqwest' | tail -60; sudo ls -la \"$(dirname '" + canal + "')\"; PATH=$PWD/sem-getent:$PATH sh -c 'getent passwd | wc -l'", shell=True, capture_output=True, text=True)
+            print(limpa(re.sub(r"\d{6,}", "#", registro.stdout + registro.stderr)), flush=True)
     finally:
         subprocess.run(f"sudo pkill -f '[j]anela-do-acesso.py'; sudo rm -f '{canal}_cm'", shell=True)
         pc_desliga()
@@ -870,11 +874,19 @@ def teclado_na_tela():
     return "mInputShown=true" in sh("dumpsys input_method")
 
 
+def fecha_teclado():
+    sh("input keyevent 4")
+    time.sleep(2)
+    # Com teclado físico, o da tela vira uma barrinha e o Voltar pode já perguntar se quer fechar o acesso.
+    if "Tem certeza" in texto():
+        sh("input keyevent 4")
+        time.sleep(2)
+
+
 def abre_teclado(comeca=""):
     """Fecha e abre o teclado, com a janela do computador já com este texto."""
     if teclado_na_tela():
-        sh("input keyevent 4")
-        time.sleep(2)
+        fecha_teclado()
     with open("comeca.txt", "w", encoding="utf-8") as f:
         f.write(comeca)
     time.sleep(1)
@@ -1092,8 +1104,7 @@ def teclado_fisico():
     for aberto in (True, False):
         abre_teclado()
         if not aberto:
-            sh("input keyevent 4")
-            time.sleep(2)
+            fecha_teclado()
         bate(30, 48, 46, 14, 57, 32, 105, 18)  # A B C apaga espaço D seta-esquerda E
         ok, veio = espera_chegar("ab ed")
         notas.append(f"da tela {'aberto' if aberto else 'fechado'}: {veio!r}")
@@ -1109,7 +1120,7 @@ TECLADO = [
     ("Prepara o teclado", prepara_teclado), ("Letras e espaço", confere("ola mundo")), ("Acentos", acentos), ("Sugestão tocada", vezes(4, sugestao)),
     ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", vezes(6, apaga_e_segue)),
     ("Cursor pela barra de espaço", cursor_na_barra), ("Emoji", emoji), ("Espaço e Enter", confere("a b\nc")), ("Números e símbolos", simbolos),
-    ("Digitação rápida", rapida), ("Teclado físico", teclado_fisico),
+    ("Digitação rápida", rapida), ("Teclado físico", vezes(4, teclado_fisico)),
 ]
 BASICO = [
     ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
