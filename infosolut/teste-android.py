@@ -1020,14 +1020,14 @@ def acento_apagado():
 def cursor_na_barra():
     """Deslizar o dedo na barra de espaço anda com o cursor do campo escondido: acontece sem querer ao bater o espaço."""
     notas, todos = [], True
-    for andou in (60, 110, 400):
+    for andou in (110, 250, 400):
         abre_teclado()
         digita("oi ")
         x, y = tecla(ESPACO)
         sh(f"input swipe {x} {y} {x - andou} {y} 500")
         time.sleep(0.5)
         digita("bom")
-        ok, veio = espera_chegar(lambda v: re.fullmatch("oi {1,2}bom", v) is not None)
+        ok, veio = espera_chegar("oi bom")
         notas.append(f"{andou}: {veio!r}")
         todos = todos and ok
     return todos, "; ".join(notas)
@@ -1154,6 +1154,52 @@ def arrasta(palavra):
     time.sleep(1.5)
 
 
+def nos_dois(faz, quantas=20):
+    """O mesmo gesto num campo comum do Android e no acesso: o que aparece nos dois na mesma medida é do teclado, não nosso."""
+    assert "Success" in adb("install", "-r", "teclado-de-teste.apk", t=240)
+    comum, nosso = [], []
+    for _ in range(quantas):
+        sh("am start -S -W -n br.com.infosolut.tecladodeteste/.Campo")
+        time.sleep(3)
+        if not comum:
+            le_teclas()
+            foto(f"{n:02d}-campo-comum")
+        faz()
+        time.sleep(1.5)
+        sh("uiautomator dump /sdcard/c.xml >/dev/null 2>&1")
+        nos = ET.fromstring(adb("exec-out", "cat", "/sdcard/c.xml")).iter("node")
+        comum.append(next(no.get("text") for no in nos if no.get("class") == "android.widget.EditText"))
+    liga()
+    for _ in range(quantas):
+        abre_teclado()
+        if not nosso:
+            le_teclas()
+        faz()
+        nosso.append(espera_chegar("")[1])
+    conta = lambda l: ", ".join(f"{v!r} {l.count(v)}" for v in sorted(set(l), key=l.count, reverse=True))
+    return comum, nosso, f"campo comum: {conta(comum)}; no acesso: {conta(nosso)}"
+
+
+def desliza_curto():
+    """Deslizar só um pouco: o teclado pode entender outro espaço (e dois espaços viram ponto), mas não mais que num campo comum."""
+    def faz():
+        digita("oi ")
+        x, y = tecla(ESPACO)
+        sh(f"input swipe {x} {y} {x - 60} {y} 500")
+        time.sleep(0.5)
+        digita("bom")
+    comum, nosso, nota = nos_dois(faz)
+    outro_espaco = lambda l: sum("." in v or "  " in v for v in l)
+    return set(nosso) <= {"oi bom", "oi. bom", "oi  bom"} and outro_espaco(nosso) <= outro_espaco(comum) + 2, \
+        f"viraram outro espaço: {outro_espaco(comum)} no comum, {outro_espaco(nosso)} no acesso; {nota}"
+
+
+def correcao():
+    comum, nosso, nota = nos_dois(lambda: digita("nao voce "))
+    certas = lambda l: l.count("não você ")
+    return certas(nosso) >= certas(comum), f"certas: {certas(comum)} no comum, {certas(nosso)} no acesso; {nota}"
+
+
 def compara():
     """Não há certo fixo: o que o Gboard faz sozinho, para comparar uma versão do aplicativo com a outra."""
     def caso(nome, f):
@@ -1254,7 +1300,7 @@ TECLADO = [
     ("Digitação rápida", rapida), ("O que o Gboard faz sozinho", compara), ("Outro teclado, deslizando no espaço", deslizes), ("Teclado físico em outro programa", fisico_em_outro_programa), ("Teclado físico", vezes(4, teclado_fisico)),
 ]
 REPETE = [("Apagar depois do acento", vezes(30, acento_apagado)), ("Apaga e segue", vezes(30, apaga_e_segue))]
-DESLIZA = [("Cursor pela barra de espaço", cursor_na_barra), ("Teclado físico", vezes(8, teclado_fisico)), ("O que o Gboard faz sozinho", compara), ("Outro teclado, deslizando no espaço", deslizes)]
+DESLIZA = [("Cursor pela barra de espaço", cursor_na_barra), ("Deslize curto na barra de espaço", desliza_curto), ("Correção automática", correcao), ("O que o Gboard faz sozinho", compara), ("Outro teclado, deslizando no espaço", deslizes), ("Teclado físico", vezes(8, teclado_fisico))]
 BASICO = [
     ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
     ("Não mostra a tela de compartilhar", sem_compartilhar), ("Não recebe conexão", nao_recebe), ("Voltar ao início", volta_ao_inicio),

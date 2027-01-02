@@ -140,7 +140,7 @@ jobs:
           D=infosolut/teclado-de-teste; mkdir -p monta
           "$F/aapt2" compile --dir $D/res -o monta/res.zip
           "$F/aapt2" link -o monta/t.apk -I "$J" --manifest $D/AndroidManifest.xml --min-sdk-version 33 --target-sdk-version 34 monta/res.zip
-          javac -encoding UTF-8 -source 11 -target 11 -cp "$J" -d monta/c $D/Teclado.java
+          javac -encoding UTF-8 -source 11 -target 11 -cp "$J" -d monta/c $D/*.java
           "$F/d8" --min-api 33 --lib "$J" --output monta $(find monta/c -name '*.class')
           (cd monta && zip -q t.apk classes.dex)
           "$F/zipalign" -f 4 monta/t.apk monta/alinhado.apk

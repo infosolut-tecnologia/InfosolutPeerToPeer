@@ -5,5 +5,6 @@
             <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/method" />
         </service>
+        <activity android:name=".Campo" android:exported="true" android:screenOrientation="portrait" android:windowSoftInputMode="stateAlwaysVisible" />
     </application>
 </manifest>
