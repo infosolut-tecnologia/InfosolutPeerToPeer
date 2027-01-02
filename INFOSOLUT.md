@@ -113,6 +113,8 @@ O mesmo programa no celular: o técnico abre o acesso pela Central, e quem está
 - Gerar: Actions › InfosolutPeerToPeer Android › Run workflow (o arquivo precisa existir também no ramo padrão). Sai um
   artefato por processador, já assinado, com a soma SHA-256. O número interno (`versionCode`) é o que vem depois do `+`
   no `pubspec.yaml`: tem de subir a cada versão.
+- Testar: Actions › InfosolutPeerToPeer Android teste. Passa o APK já gerado por celulares virtuais (Android 14, 15 e 16)
+  e guarda fotos e registros. O resultado é público: só número inventado.
 
 Segredos do repositório (Settings › Secrets and variables › Actions). Sem eles a geração para no primeiro passo:
 
