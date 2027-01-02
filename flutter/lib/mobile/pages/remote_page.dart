@@ -554,6 +554,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   void _fechaTeclado() {
     _showEdit = false;
+    // Antes do enable_soft_keyboard: depois dele o Android recusa o pedido, e o
+    // teclado podia ficar na tela sem campo atrás.
+    if (isAndroid) SystemChannels.textInput.invokeMethod('TextInput.hide');
     gFFI.invokeMethod("enable_soft_keyboard", false);
     _mobileFocusNode.unfocus();
     _physicalFocusNode.requestFocus();
