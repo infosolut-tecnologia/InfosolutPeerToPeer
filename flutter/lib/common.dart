@@ -2533,7 +2533,7 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
           command == '--connect' &&
           id == gFFI.id &&
           gFFI.connType == ConnType.defaultConn &&
-          gFFI.ffiModel.ligado) {
+          gFFI.ffiModel.ligado.value) {
         // O mesmo computador, já aberto: fica nele. Se cair, religa com a senha deste link.
         fechaPergunta(gFFI);
         final senha = queryParameters["password"];

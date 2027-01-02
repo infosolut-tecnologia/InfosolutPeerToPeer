@@ -152,7 +152,7 @@ class FfiModel with ChangeNotifier {
   var _tentativasNaVolta = 0;
 
   /// O acesso está mesmo ligado: já mostrou o computador e não caiu depois disso.
-  bool ligado = false;
+  final ligado = false.obs;
   bool _viewOnly = false;
   bool _showMyCursor = false;
   WeakReference<FFI> parent;
@@ -939,7 +939,7 @@ class FfiModel with ChangeNotifier {
     if (isAndroid) {
       final reconectando = type == 'restarting-show';
       if (title == 'Connection Error' || type == 'restarting' || reconectando) {
-        ligado = false;
+        ligado.value = false;
       }
       if (title == 'Connection Error' || reconectando) {
         if (_religaSemAviso(reconectando || evt['hasRetry'] == 'true')) return;
@@ -1051,7 +1051,7 @@ class FfiModel with ChangeNotifier {
     _fora = false;
     _caiuPorSair = false;
     _voltouEm = null;
-    ligado = false;
+    ligado.value = false;
     _timer?.cancel();
   }
 
@@ -1563,7 +1563,7 @@ class FfiModel with ChangeNotifier {
       if (displays.isNotEmpty) {
         _reconnects = 1;
         _offlineReconnectStartTime = null;
-        ligado = true;
+        ligado.value = true;
         _caiuPorSair = false;
         if (parent.target?.connType == ConnType.defaultConn) {
           _guardaQueda(_kFechadoComAcesso);

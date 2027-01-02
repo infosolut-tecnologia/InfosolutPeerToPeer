@@ -113,7 +113,7 @@ O mesmo programa no celular, só para o técnico acessar computadores pela Centr
   O nome e a senha do Windows (terminal de administrador) continuam sendo pedidos.
 - Teclado da tela (desde a 1.5.523): o computador recebe a diferença entre o campo escondido de antes e o de agora, em
   ordem, e não a última letra do campo. Regras em `flutter/lib/models/infosolut_teclado.dart`; o teste delas roda na
-  geração. Não desligar sugestão nem correção: abre o teclado de senha da Samsung.
+  geração. Não desligar sugestão nem correção: abre o teclado de senha da Samsung. Na queda do acesso o teclado fecha.
 - A tela inicial abre a Central e diz por que o último acesso acabou; o número e os recentes ficam recolhidos.
 - O celular **só acessa**: desde a 1.5.521 ninguém entra nele. `conn-type = outgoing` em `src/infosolut.rs` (o modo só de
   saída do RustDesk, ligado só no Android) tira a tela de compartilhar e impede o registro no servidor e a espera por

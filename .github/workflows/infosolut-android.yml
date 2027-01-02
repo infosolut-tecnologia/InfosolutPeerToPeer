@@ -124,7 +124,7 @@ jobs:
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
 
-      # O que se digita no teclado da tela tem de chegar igual ao computador: com erro, não sai APK.
+      # O que se digita no teclado da tela tem de chegar igual ao computador (infosolut_teclado.dart): com erro, não sai APK.
       - name: Testar o teclado
         if: matrix.nome == 'arm64'
         working-directory: flutter

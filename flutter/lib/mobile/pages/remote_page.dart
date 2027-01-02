@@ -106,6 +106,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   var _showEdit = false; // use soft keyboard
 
   Worker? _waylandKeyboardGateWorker;
+  Worker? _quedaFechaTeclado;
   bool _waylandKeyboardGateInitialized = false;
 
   InputModel get inputModel => gFFI.inputModel;
@@ -176,6 +177,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     inputModel.keyboardInputAllowed = true;
 
+    // Infosolut: sem isto, no Android 16 o teclado ficava na tela depois da volta, sem campo atrás: nenhuma letra
+    // chegava e o Voltar não fechava.
+    _quedaFechaTeclado = ever(gFFI.ffiModel.ligado, (bool ligado) {
+      if (isAndroid && !ligado && mounted && _showEdit) {
+        setState(_fechaTeclado);
+      }
+    });
+
     // Wayland sessions may use clipboard-based text input on the controlled side.
     // Require explicit user confirmation before allowing soft-keyboard and
     // clipboard-assisted text input. Physical keyboard events are not gated here.
@@ -193,6 +202,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
+    _quedaFechaTeclado?.dispose();
     gFFI.ffiModel.esqueceQueda();
     encerrouOAcesso();
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
@@ -514,6 +524,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     });
   }
 
+  void _fechaTeclado() {
+    _showEdit = false;
+    gFFI.invokeMethod("enable_soft_keyboard", false);
+    _mobileFocusNode.unfocus();
+    _physicalFocusNode.requestFocus();
+  }
+
   Widget _bottomWidget() => _showGestureHelp
       ? getGestureHelp()
       : (_showBar && gFFI.ffiModel.pi.displays.isNotEmpty
@@ -550,10 +567,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   onPressed: () {
                     setState(() {
                       if (keyboardIsVisible) {
-                        _showEdit = false;
-                        gFFI.invokeMethod("enable_soft_keyboard", false);
-                        _mobileFocusNode.unfocus();
-                        _physicalFocusNode.requestFocus();
+                        _fechaTeclado();
                       } else if (_showGestureHelp) {
                         _showGestureHelp = false;
                       } else {
