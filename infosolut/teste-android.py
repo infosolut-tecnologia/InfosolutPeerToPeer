@@ -15,7 +15,7 @@ ERRO = r"Erro de|Reiniciado pelo parceiro|Reconectar|Abra de novo|Tempo esgotado
 NUMERO = r"(?<![\w.])(\d{9,10}|\d{1,3}( \d{3}){2,3})(?![\w.])"
 NAO_EXISTE = r"ID não existe"
 # Tudo o que o aplicativo pode pedir ao Android; a câmera vem da biblioteca que lê QR code.
-PERMISSOES = {"android.permission." + p for p in ("INTERNET", "ACCESS_NETWORK_STATE", "RECORD_AUDIO", "CAMERA")} | {PACOTE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+PERMISSOES = {"android.permission." + p for p in ("INTERNET", "ACCESS_NETWORK_STATE", "RECORD_AUDIO")} | {PACOTE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
 
 apk, saida = sys.argv[1], sys.argv[2]
 os.makedirs(saida, exist_ok=True)
