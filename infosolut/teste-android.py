@@ -1146,6 +1146,51 @@ def teclado_fisico():
     return todos, "esperado 'ab ed'; " + "; ".join(notas)
 
 
+# O que o teclado de teste faz e o que tem de chegar. Deslizar na barra de espaço não muda o que se digita depois.
+DESLIZES = {
+    "só digita": ("t:oi bom dia", "oi bom dia"),
+    "sem montar palavra": ("c:oi bom dia", "oi bom dia"),
+    "cursor anda depois do espaço": ("t:oi bom |s:-4|w:400|t:dia a", "oi bom dia a"),
+    "cursor anda depois da letra": ("t:oi bom|f|s:-2|w:400|t:ba x", "oi bomba x"),
+    "cursor anda e a palavra volta a ser montada": ("t:oi bom |s:-3|r|t:dia a", "oi bom dia a"),
+    "o mesmo, sem pausa": ("t:oi bom |p:0|s:-3|r|t:dia a", "oi bom dia a"),
+    "cursor anda com a palavra aberta": ("t:oi bom|s:-2|t:ba x", "oi bomba x"),
+    "cursor vai e volta": ("t:oi bom |s:-5|s:3|t:dia a", "oi bom dia a"),
+    "setas depois do espaço": ("t:oi bom |d:-4|w:400|t:dia a", "oi bom dia a"),
+    "setas depois da letra": ("t:oi bom|f|d:-2|w:400|t:ba x", "oi bomba x"),
+    "setas sem pausa": ("t:oi bom |p:0|d:-4|t:dia a", "oi bom dia a"),
+    "setas e correção": ("t:oi bom |d:-3|t:dai|u:dia |t:a", "oi bom dia a"),
+    "apaga depois do cursor andar": ("t:oi bom |s:-4|w:400|b:2|t:a x", "oi boa x"),
+    "apaga com a tecla depois das setas": ("t:oi bom |d:-4|w:400|k:2|t:a x", "oi boa x"),
+    "Enter depois do cursor andar": ("t:oi|f|s:-1|e|t:bom", "oi\nbom"),
+    "troca a palavra inteira": ("t:voce|u:você |t:sim", "você sim"),
+}
+TECLADO_DE_TESTE = "br.com.infosolut.tecladodeteste/.Teclado"
+
+
+def deslizes():
+    """Teclados que o Android virtual não tem, como o da Samsung: as chamadas que eles podem fazer ao deslizar no espaço."""
+    instalou = "Success" in adb("install", "-r", "teclado-de-teste.apk", t=240)
+    sh(f"ime enable {TECLADO_DE_TESTE}; ime set {TECLADO_DE_TESTE}")
+    time.sleep(3)
+    notas, certos = [], 0
+    for nome, (passos, certo) in DESLIZES.items():
+        aberto = abre_teclado()
+        adb("logcat", "-c", "-b", "main")
+        sh(f"am broadcast -a br.com.infosolut.tecladodeteste.FAZ --es passos '{passos}'")
+        fim = time.time() + 20
+        while "terminou" not in sh("logcat -d -s TecladoDeTeste") and time.time() < fim:
+            time.sleep(0.5)
+        ok, veio = espera_chegar(certo)
+        certos += ok
+        print(f"  {'certo ' if ok else 'ERRADO'} {nome}: esperado {certo!r}, chegou {veio!r}" + ("" if ok and aberto else f"; teclado aberto: {aberto}; teclas: {teclas_do_pc()}"), flush=True)
+        if not ok:
+            notas.append(f"{nome}: {veio!r}")
+    sh("ime reset")
+    time.sleep(2)
+    return instalou and certos == len(DESLIZES), f"{certos} de {len(DESLIZES)} certos; errados: " + "; ".join(notas)
+
+
 QUEDAS = [
     ("Troca de sessão no computador", queda(3, 12)), ("Troca de sessão com o teclado aberto", vezes(4, queda(3, teclado=True))),
     ("Encerrado de propósito não volta", encerrado_de_proposito),
@@ -1154,9 +1199,10 @@ TECLADO = [
     ("Prepara o teclado", prepara_teclado), ("Letras e espaço", confere("ola mundo")), ("Acentos", acentos), ("Sugestão tocada", vezes(4, sugestao)),
     ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", vezes(6, apaga_e_segue)),
     ("Cursor pela barra de espaço", cursor_na_barra), ("Emoji", emoji), ("Espaço e Enter", confere("a b\nc")), ("Números e símbolos", simbolos),
-    ("Digitação rápida", rapida), ("Teclado físico em outro programa", fisico_em_outro_programa), ("Teclado físico", vezes(4, teclado_fisico)),
+    ("Digitação rápida", rapida), ("Outro teclado, deslizando no espaço", deslizes), ("Teclado físico em outro programa", fisico_em_outro_programa), ("Teclado físico", vezes(4, teclado_fisico)),
 ]
 REPETE = [("Apagar depois do acento", vezes(30, acento_apagado)), ("Apaga e segue", vezes(30, apaga_e_segue))]
+DESLIZA = [("Outro teclado, deslizando no espaço", deslizes)]
 BASICO = [
     ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
     ("Não mostra a tela de compartilhar", sem_compartilhar), ("Não recebe conexão", nao_recebe), ("Voltar ao início", volta_ao_inicio),
@@ -1189,7 +1235,7 @@ def principal():
     dados = {k: sh("getprop " + k) for k in ("ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abilist", "persist.sys.locale")}
     print(dados, flush=True)
     modos = sys.argv[3:]
-    for titulo, f in SESSAO[:3] + TECLADO[:1] + REPETE if "repete" in modos else (SESSAO if "sessao" in modos else SESSAO[:3] + QUEDAS if "teclado" in modos else BASICO) + (TECLADO if "teclado" in modos else []):
+    for titulo, f in SESSAO[:3] + TECLADO[:1] + (REPETE if "repete" in modos else DESLIZA) if {"repete", "desliza"} & set(modos) else (SESSAO if "sessao" in modos else SESSAO[:3] + QUEDAS if "teclado" in modos else BASICO) + (TECLADO if "teclado" in modos else []):
         passo(titulo, f)
     # Sem isto os programas do computador de teste seguram o roteiro até o limite de tempo.
     subprocess.run("sudo pkill -9 -f '[i]nfosolutpeertopeer.*--'; pkill -9 Xvfb", shell=True)

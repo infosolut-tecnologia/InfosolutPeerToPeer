@@ -23,6 +23,10 @@ on:
         description: "Só o apagar do teclado, muitas vezes"
         type: boolean
         default: false
+      desliza:
+        description: "Só o teclado de teste deslizando na barra de espaço"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,7 +39,7 @@ env:
 jobs:
   celular:
     name: Android ${{ matrix.android }}
-    if: ${{ !inputs.sessao && !inputs.teclado && !inputs.repete && !contains(github.event.head_commit.message, '[repete]') && !contains(github.event.head_commit.message, '[sessao]') && !contains(github.event.head_commit.message, '[teclado]') }}
+    if: ${{ !inputs.sessao && !inputs.teclado && !inputs.repete && !inputs.desliza && !contains(github.event.head_commit.message, '[repete]') && !contains(github.event.head_commit.message, '[desliza]') && !contains(github.event.head_commit.message, '[sessao]') && !contains(github.event.head_commit.message, '[teclado]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -128,6 +132,21 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Um teclado nosso, só do teste, com uma chave que nasce e morre aqui.
+      - name: Montar o teclado de teste
+        run: |
+          F="$(ls -d "$ANDROID_HOME"/build-tools/3* | sort -V | tail -1)"
+          J="$(ls -d "$ANDROID_HOME"/platforms/android-3[3-9]*/android.jar | sort -V | tail -1)"
+          D=infosolut/teclado-de-teste; mkdir -p monta
+          "$F/aapt2" compile --dir $D/res -o monta/res.zip
+          "$F/aapt2" link -o monta/t.apk -I "$J" --manifest $D/AndroidManifest.xml --min-sdk-version 33 --target-sdk-version 34 monta/res.zip
+          javac -encoding UTF-8 -source 11 -target 11 -cp "$J" -d monta/c $D/Teclado.java
+          "$F/d8" --min-api 33 --lib "$J" --output monta $(find monta/c -name '*.class')
+          (cd monta && zip -q t.apk classes.dex)
+          "$F/zipalign" -f 4 monta/t.apk monta/alinhado.apk
+          keytool -genkeypair -keystore monta/k -storepass so-do-teste -keypass so-do-teste -alias t -keyalg RSA -validity 2 -dname CN=teste
+          "$F/apksigner" sign --ks monta/k --ks-pass pass:so-do-teste --out teclado-de-teste.apk monta/alinhado.apk
+
       - name: Testar
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -138,7 +157,7 @@ jobs:
           cores: 3
           ram-size: 4096M
           disable-animations: true
-          script: python3 infosolut/teste-android.py apk/*.apk saida ${{ (inputs.repete || contains(github.event.head_commit.message, '[repete]')) && 'repete' || (inputs.teclado || contains(github.event.head_commit.message, '[teclado]')) && 'teclado' || 'sessao teclado' }}
+          script: python3 infosolut/teste-android.py apk/*.apk saida ${{ (inputs.repete || contains(github.event.head_commit.message, '[repete]')) && 'repete' || (inputs.desliza || contains(github.event.head_commit.message, '[desliza]')) && 'desliza' || (inputs.teclado || contains(github.event.head_commit.message, '[teclado]')) && 'teclado' || 'sessao teclado' }}
 
       - name: Guardar fotos e registros
         if: always()
