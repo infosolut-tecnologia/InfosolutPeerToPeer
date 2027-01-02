@@ -2995,9 +2995,7 @@ impl LoginConfigHandler {
         let config = self.load_config();
         self.remember = !config.password.is_empty();
         self.config = config;
-        // Infosolut: "Bloquear após o fim da sessão" começa desmarcada a cada acesso; só trava quem marcar neste.
-        if conn_type == ConnType::DEFAULT_CONN && self.config.lock_after_session_end.v {
-            self.config.lock_after_session_end.v = false;
+        if crate::infosolut::desmarca_bloqueio_antigo(&mut self.config) {
             self.config.store(&self.id);
         }
 
@@ -3288,6 +3286,7 @@ impl LoginConfigHandler {
             .into();
         } else if name == "lock-after-session-end" {
             config.lock_after_session_end.v = !config.lock_after_session_end.v;
+            crate::infosolut::guarda_bloqueio(&mut config);
             option.lock_after_session_end = (if config.lock_after_session_end.v {
                 BoolOption::Yes
             } else {

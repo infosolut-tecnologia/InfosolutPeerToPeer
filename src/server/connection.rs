@@ -5644,7 +5644,9 @@ impl Connection<'_> {
         // But it's not necessary now and we have to consider two audio services(client, server).
         crate::audio_service::set_voice_call_input_device(None, true);
         log::info!("#{} Connection closed: {}", self.inner.id(), reason);
+        // Infosolut: senha errada, recusa ou queda antes do aceite nunca travam o computador.
         if lock
+            && self.authorized
             && self.lock_after_session_end
             && self.keyboard
             && !raii::AuthedConnID::session_reconnected(self.inner.id(), &self.session_key())

@@ -11,7 +11,7 @@ pub const APP_NAME: &str = "InfosolutPeerToPeer";
 // a nossa revisão, de 10 a 99. RustDesk 1.5.5 = 1.5.510, 1.5.511...; RustDesk 1.6.0 = 1.6.10. A regra está
 // em INFOSOLUT.md. crate::VERSION (Cargo.toml) continua a oficial: é ela que o outro lado da conexão usa para
 // saber o que este programa aceita.
-pub const VERSAO: &str = "1.5.519";
+pub const VERSAO: &str = "1.5.520";
 // Servidor próprio. A chave é a PÚBLICA do servidor (não é segredo); a mesma do agente Infosolut.
 pub const SERVIDOR: &str = "infosolut.dnsalias.com";
 pub const CHAVE: &str = "C8aCnvIMNPwUzMT9+QtFzu1gaKsFN9ag8HvQA2XD2HU=";
@@ -32,10 +32,15 @@ pub fn aplicar() {
     // Sinal de vida sem conexão aberta: o máximo que o programa aceita (5 min), para não pesar na Central.
     fixas.insert(keys::OPTION_API_IDLE_HEARTBEAT_INTERVAL_SECONDS.to_owned(), "300".to_owned());
     // Só a senha permanente que o agente define (e guarda no cofre da Central) abre a conexão.
+    #[cfg(not(target_os = "android"))]
     fixas.insert(keys::OPTION_VERIFICATION_METHOD.to_owned(), "use-permanent-password".to_owned());
-    // No celular ninguém define essa senha: só o aceite de quem está com ele na mão abre a conexão, a cada vez.
+    // No celular, como no TI Flux: a senha de uso único que está na tela (muda a cada acesso) ou o aceite de quem está
+    // com ele na mão. Não existe senha permanente.
     #[cfg(target_os = "android")]
-    fixas.insert(keys::OPTION_APPROVE_MODE.to_owned(), "click".to_owned());
+    {
+        fixas.insert(keys::OPTION_VERIFICATION_METHOD.to_owned(), "use-temporary-password".to_owned());
+        fixas.insert(keys::OPTION_APPROVE_MODE.to_owned(), "password-click".to_owned());
+    }
     drop(fixas);
 
     // Só o padrão: quem desligar continua desligado. A letra digitada por dentro de outro acesso remoto (TI Flux) ou por um
@@ -77,6 +82,23 @@ pub fn aplicar() {
     }
 }
 
+/// Diz que foi o técnico quem pôs ou tirou a marca “Bloquear após o fim da sessão” deste computador.
+const BLOQUEIO_ESCOLHIDO: &str = "infosolut-bloqueio-escolhido";
+
+/// A marca fica guardada por computador, como no TI Flux. A 1.5.4 gravava a marca sozinha: essa não vale.
+/// Devolve true quando desmarcou (falta gravar).
+pub fn desmarca_bloqueio_antigo(c: &mut config::PeerConfig) -> bool {
+    let antiga = c.lock_after_session_end.v && !c.options.contains_key(BLOQUEIO_ESCOLHIDO);
+    if antiga {
+        c.lock_after_session_end.v = false;
+    }
+    antiga
+}
+
+pub fn guarda_bloqueio(c: &mut config::PeerConfig) {
+    c.options.insert(BLOQUEIO_ESCOLHIDO.to_owned(), "Y".to_owned());
+}
+
 /// Lê a senha permanente da entrada padrão (uma linha), para ela não aparecer na linha de comando do
 /// processo (visível a outros programas e a ferramentas de inventário). Uso: `--password-stdin`.
 pub fn ler_senha_stdin() -> Option<String> {
@@ -99,6 +121,18 @@ mod tests {
         // O .exe leva o número do pubspec. Menor que o do instalado, o Windows Installer pode tirar o velho e não pôr o novo.
         let pubspec = include_str!("../flutter/pubspec.yaml");
         assert!(pubspec.contains(&format!("\nversion: {}+", super::VERSAO)));
+    }
+
+    #[test]
+    fn bloqueio_so_vale_quando_o_tecnico_marcou() {
+        let mut c = hbb_common::config::PeerConfig::default();
+        c.lock_after_session_end.v = true; // gravada pela 1.5.4
+        assert!(super::desmarca_bloqueio_antigo(&mut c));
+        assert!(!c.lock_after_session_end.v);
+        c.lock_after_session_end.v = true; // marcada no menu
+        super::guarda_bloqueio(&mut c);
+        assert!(!super::desmarca_bloqueio_antigo(&mut c));
+        assert!(c.lock_after_session_end.v);
     }
 
     #[test]

@@ -77,7 +77,7 @@ Sempre de uma **etiqueta** oficial, nunca de um commit do `master`. Exemplo da 1
 8. Só então: assinar, etiqueta `p2p-<número>`, publicar o código antes do instalador, agente novo e todos os links.
 
 Teste mínimo: abrir, conectar direto e pelo relay, técnico em VPN, Ctrl+Alt+Del, Server Core, fechar e cair a rede
-sem travar o Windows (com “Bloquear após o fim da sessão” marcado, trava), copiar arquivo, dois monitores, som, atualizar por cima da versão anterior sem perder ID nem senha.
+sem travar o Windows (com “Bloquear após o fim da sessão” marcado, trava; a marca fica guardada por computador no PC do técnico, e senha errada ou recusa nunca travam), copiar arquivo, dois monitores, som, atualizar por cima da versão anterior sem perder ID nem senha.
 
 ## Assinatura
 
@@ -105,9 +105,10 @@ O mesmo programa no celular: o técnico abre o acesso pela Central, e quem está
   aplicativo fechado, aberto em qualquer aba ou já em outro acesso (o celular tem um por vez: fecha o anterior). O link
   não vai para o log e não vale de novo quando o aplicativo é reaberto pelos Recentes.
 - Compartilhar a tela vem desligado, só liga no toque e pode ser parado na tela, na janela flutuante ou encerrando o
-  aplicativo. Cada conexão, também a que volta de uma queda, espera o aceite no celular (`approve-mode` fixo em
-  `click`): não há senha. O RustDesk aceita por padrão também a senha de uso único. Iniciar junto com o celular e
-  trocar essas regras ficam escondidos com o resto das Configurações.
+  aplicativo. Entra quem digita a senha de uso único que está na tela ou quem a pessoa aceita, como no TI Flux. A senha
+  muda a cada acesso que entra, depois de 10 erros seguidos e ao tocar em atualizar; não há senha permanente. Quem caiu há
+  menos de 30 segundos e tinha entrado com a senha volta sem perguntar. Iniciar junto com o celular e trocar essas regras
+  ficam escondidos com o resto das Configurações.
 - Tocar na tela do celular à distância exige ligar o serviço do aplicativo em Acessibilidade; em aplicativo instalado
   fora da loja, o Android 13 ou mais novo pede antes “Permitir configurações restritas”.
 - Gerar: Actions › InfosolutPeerToPeer Android › Run workflow (o arquivo precisa existir também no ramo padrão). Sai um
