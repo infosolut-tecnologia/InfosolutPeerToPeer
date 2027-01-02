@@ -900,10 +900,20 @@ class _PasswordWidgetState extends State<PasswordWidget> {
 }
 
 void wrongPasswordDialog(SessionID sessionId,
-    OverlayDialogManager dialogManager, type, title, text) {
+    OverlayDialogManager dialogManager, type, title, text, String id) {
   dialogManager.dismissAll();
-  // Infosolut: no celular a senha vem no link da Central, e a pessoa não a conhece. Quem digitou o número digita a senha.
-  final peloLink = isAndroid && gFFI.senhaVeioNoLink;
+  if (isAndroid) {
+    // Infosolut: com a senha recusada ou vencida, busca uma nova na Central uma vez. Recusada de novo, só com o toque da pessoa.
+    final jaFoi = bind.mainGetLocalOption(key: kCentralSozinha) == id;
+    final naTela = ![AppLifecycleState.paused, AppLifecycleState.hidden]
+        .contains(WidgetsBinding.instance.lifecycleState);
+    if (!jaFoi && naTela) {
+      closeConnection();
+      abreACentral(id, true);
+      return;
+    }
+    bind.mainSetLocalOption(key: kCentralSozinha, value: '');
+  }
   dialogManager.show((setState, close, context) {
     cancel() {
       close();
@@ -911,9 +921,9 @@ void wrongPasswordDialog(SessionID sessionId,
     }
 
     submit() {
-      if (peloLink) {
+      if (isAndroid) {
         cancel();
-        abreACentral();
+        abreACentral(id);
         return;
       }
       enterPasswordDialog(sessionId, dialogManager);
@@ -922,7 +932,7 @@ void wrongPasswordDialog(SessionID sessionId,
     return CustomAlertDialog(
         title: null,
         content: msgboxContent(
-            type, title, peloLink ? 'Open it again from Central.' : text),
+            type, title, isAndroid ? 'Open it again from Central.' : text),
         onSubmit: submit,
         onCancel: cancel,
         actions: [
@@ -932,7 +942,7 @@ void wrongPasswordDialog(SessionID sessionId,
             isOutline: true,
           ),
           dialogButton(
-            peloLink ? 'Open Central' : 'Retry',
+            isAndroid ? 'Open Central' : 'Retry',
             onPressed: submit,
           ),
         ]);

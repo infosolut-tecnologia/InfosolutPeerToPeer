@@ -106,8 +106,12 @@ O mesmo programa no celular, só para o técnico acessar computadores pela Centr
   não vai para o log e não vale de novo quando o aplicativo é reaberto pelos Recentes. O link do computador que já está
   aberto volta a ele; se aquele acesso cair, religa com a senha do link novo.
 - Do Android 15 em diante o sistema corta a rede de quem sai do aplicativo. Ao voltar, religa na hora, sem aviso de erro,
-  até 3 vezes; depois segue o aviso comum. Encerrado ou recusado não religa. Se a senha mudou, manda abrir de novo pela
-  Central. A tela inicial abre a Central e diz por que o último acesso acabou; o número fica recolhido.
+  até 3 vezes; depois segue o aviso comum. Encerrado ou recusado não religa.
+- O aplicativo **nunca pede a senha do acesso** (desde a 1.5.522). Tocar num recente ou digitar o número abre
+  `<Central>/app/acesso-remoto?p2p=<número>`: a Central confere a permissão e chama o aplicativo com a senha. Senha
+  recusada ou vencida: abre esse endereço sozinho uma vez; recusada de novo, mostra o aviso com o botão Abrir a Central.
+  O nome e a senha do Windows (terminal de administrador) continuam sendo pedidos.
+- A tela inicial abre a Central e diz por que o último acesso acabou; o número e os recentes ficam recolhidos.
 - O celular **só acessa**: desde a 1.5.521 ninguém entra nele. `conn-type = outgoing` em `src/infosolut.rs` (o modo só de
   saída do RustDesk, ligado só no Android) tira a tela de compartilhar e impede o registro no servidor e a espera por
   conexão. O `AndroidManifest.xml` não declara os serviços de captura, acessibilidade e janela flutuante nem o início com o

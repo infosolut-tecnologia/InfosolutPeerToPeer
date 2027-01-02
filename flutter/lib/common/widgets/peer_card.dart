@@ -575,6 +575,10 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   Future<List<MenuEntryBase<String>>> _buildConnectionMenuItems(
       BuildContext context) async {
+    if (isAndroid) {
+      // Infosolut: no celular o acesso abre pela Central, que confere a permissão e manda a senha.
+      return [_connectAction(context), await _forceAlwaysRelayAction(peer.id)];
+    }
     final List<MenuEntryBase<String>> menuItems = [
       _connectAction(context),
       _transferFileAction(context),
@@ -1579,6 +1583,10 @@ void connectInPeerTab(BuildContext context, Peer peer, PeerTabIndex tab,
     bool isRDP = false,
     bool isTerminal = false,
     String loginMethod = ''}) async {
+  if (isAndroid) {
+    await abreACentral(peer.id);
+    return;
+  }
   var password = '';
   bool isSharedPassword = false;
   if (tab == PeerTabIndex.ab) {

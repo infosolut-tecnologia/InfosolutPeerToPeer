@@ -959,8 +959,12 @@ class FfiModel with ChangeNotifier {
       parent.target?.inputModel.setRelativeMouseMode(false);
     }
 
-    if (type == 're-input-password') {
-      wrongPasswordDialog(sessionId, dialogManager, type, title, text);
+    if (type == 're-input-password' ||
+        // Infosolut: no celular a senha vem da Central; o aplicativo nunca pede que a pessoa digite.
+        (isAndroid &&
+            (type == 'input-password' ||
+                type == 'terminal-admin-login-password'))) {
+      wrongPasswordDialog(sessionId, dialogManager, type, title, text, peerId);
     } else if (type == 'input-2fa') {
       enter2FaDialog(sessionId, dialogManager);
     } else if (type == 'input-password') {
@@ -1445,6 +1449,9 @@ class FfiModel with ChangeNotifier {
     parent.target?.chatModel.voiceCallStatus.value = VoiceCallStatus.notStarted;
 
     _queryAuditGuid(peerId);
+    if (isAndroid && !isCache) {
+      bind.mainSetLocalOption(key: kCentralSozinha, value: '');
+    }
 
     // Map clone is required here, otherwise "evt" may be changed by other threads through the reference.
     // Because this function is asynchronous, there's an "await" in this function.
@@ -4149,9 +4156,6 @@ class FFI {
   var connType = ConnType.defaultConn;
   var closed = false;
 
-  /// Infosolut: a senha deste acesso veio no link, e não foi digitada.
-  var senhaVeioNoLink = false;
-
   /// dialogManager use late to ensure init after main page binding [globalKey]
   late final dialogManager = OverlayDialogManager();
 
@@ -4245,7 +4249,6 @@ class FFI {
     String loginMethod = '',
   }) {
     closed = false;
-    senhaVeioNoLink = password?.isNotEmpty == true;
     if (isMobile) mobileReset();
     assert(
         (!(isPortForward && isViewCamera)) &&

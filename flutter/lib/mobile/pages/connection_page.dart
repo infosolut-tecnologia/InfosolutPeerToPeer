@@ -127,6 +127,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
   /// Connects to the selected peer.
   void onConnect() {
     var id = _idController.id;
+    if (isAndroid) {
+      if (id.isNotEmpty) abreACentral(id);
+      return;
+    }
     connect(context, id);
   }
 

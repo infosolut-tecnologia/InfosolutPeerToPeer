@@ -2402,8 +2402,21 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
   return false;
 }
 
-Future<void> abreACentral() async {
-  await launchUrl(Uri.parse(await bind.mainGetApiServer()),
+/// O computador para o qual o aplicativo já abriu a Central sozinho. Fica guardado: o Android pode encerrar o aplicativo
+/// enquanto a pessoa está na Central, e a segunda recusa abriria de novo.
+const kCentralSozinha = 'infosolut-central-sozinha';
+
+/// Com o número, a Central acha o computador, confere a permissão e chama o aplicativo de volta com a senha.
+Future<void> abreACentral([String id = '', bool sozinha = false]) async {
+  await bind.mainSetLocalOption(
+      key: kCentralSozinha, value: sozinha ? id : '');
+  final central = Uri.parse(await bind.mainGetApiServer());
+  final numero = id.split(RegExp(r'[?/@]')).first;
+  await launchUrl(
+      numero.isEmpty
+          ? central
+          : central.replace(
+              path: '/app/acesso-remoto', queryParameters: {'p2p': numero}),
       mode: LaunchMode.externalApplication);
 }
 
@@ -2525,7 +2538,6 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
         fechaPergunta(gFFI);
         final senha = queryParameters["password"];
         if (senha != null) {
-          gFFI.senhaVeioNoLink = true;
           bind.sessionSetCommon(
               sessionId: gFFI.sessionId,
               key: 'infosolut-senha-nova',
