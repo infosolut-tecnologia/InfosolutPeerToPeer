@@ -119,13 +119,20 @@ class TecladoDaTela {
     _guarda = d.guarda;
     _digitado = d.digitado;
     manda(d.apaga, d.escreve);
-    if (d.repor) _repoe();
+    if (d.repor) {
+      _repoe();
+    } else {
+      _cursorNoFim();
+    }
   }
 
   /// O teclado pode andar com o cursor deste campo (dedo na barra de espaço,
   /// defeito da Samsung) sem a pessoa ver; no computador ele está no fim, e é no
   /// fim que a próxima letra entra. Trecho selecionado fica: há teclado que apaga assim.
   void _cursorNoFim() {
+    // Texto novo que `mudou` ainda não viu: mexer no cursor agora faria o Flutter
+    // soltar a palavra que o teclado está montando.
+    if (campo.text != inicioDoTeclado.substring(0, _guarda) + _digitado) return;
     final s = campo.selection;
     final fim = campo.text.length;
     if (s.isValid && s.isCollapsed && s.baseOffset != fim) {

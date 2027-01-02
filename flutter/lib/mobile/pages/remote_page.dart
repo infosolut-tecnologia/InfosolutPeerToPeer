@@ -644,10 +644,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ? RawKeyFocusScope(
               focusNode: _physicalFocusNode,
               inputModel: inputModel,
+              // O Voltar é do celular: depois de abrir o teclado uma vez, ele ia
+              // para o computador e não perguntava mais se quer fechar.
               ignoraTecla: (e) =>
                   isAndroid &&
-                  _mobileFocusNode.hasFocus &&
-                  teclaFicaComOCampo(e),
+                  (e.logicalKey == LogicalKeyboardKey.goBack ||
+                      (_mobileFocusNode.hasFocus && teclaFicaComOCampo(e))),
               child: child)
           : child,
     );
