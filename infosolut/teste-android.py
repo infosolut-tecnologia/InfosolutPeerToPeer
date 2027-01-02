@@ -3,7 +3,8 @@
 Uso: teste-android.py <apk> <pasta de saída> [sessao]. Com "sessao", a própria máquina vira o computador acessado
 (precisa do pacote Linux instalado), com senha sorteada na hora. Cada passo guarda foto, textos da tela e registro de erros.
 """
-import json, os, re, secrets, struct, subprocess, sys, time
+import http.server, json, os, re, secrets, ssl, struct, subprocess, sys, threading, time
+import urllib.parse
 import xml.etree.ElementTree as ET
 
 PACOTE = "br.com.infosolut.peertopeer"
@@ -128,6 +129,104 @@ def abre_link(numero, senha=""):
     # Mesma forma que a Central usa no Android: intent:// com o nosso pacote.
     u = f"intent://connection/new/{numero}{"?password=" + senha if senha else ""}#Intent;scheme=infosolutpeertopeer;package={PACOTE};end"
     return sh(f"am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE '{u}'")
+
+
+# ---- A Central de mentira: esta máquina responde no lugar dela e chama o aplicativo como o site faz (p2p.ts, enderecoAndroid).
+CHROME = "com.android.chrome"
+central = {"pedidos": [], "recusa": False}
+
+
+class Central(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/favicon") or u.path.startswith("/apple"):
+            return self.send_error(404)
+        central["pedidos"].append(self.path)
+        numero = urllib.parse.parse_qs(u.query).get("p2p", [""])[0]
+        senha = "senha-recusada" if central["recusa"] else pc["senha"] if numero == pc["id"] else ""
+        link = (f"intent://connection/new/{numero}{'?password=' + senha if senha else ''}#Intent;scheme=infosolutpeertopeer;package={PACOTE};"
+                f"S.browser_fallback_url={urllib.parse.quote('https://' + self.headers['Host'] + self.path + '#baixar', safe='')};end")
+        corpo = "<meta charset=utf-8><meta name=viewport content='width=device-width'><h1>Central de mentira</h1>"
+        if numero:
+            # O site confere a permissão e pede a senha antes de abrir: por isso a demora.
+            corpo += f"<button onclick='abrir()' style='font-size:2em'>Abrir o aplicativo</button><script>const abrir=()=>{{location.href={json.dumps(link)}}};setTimeout(abrir,2500)</script>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(corpo.encode())
+
+
+def central_no_ar():
+    subprocess.run("openssl req -x509 -newkey rsa:2048 -nodes -keyout c.key -out c.crt -days 2 -subj /CN=central-de-mentira", shell=True, check=True, capture_output=True)
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 8443), Central)
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    c.load_cert_chain("c.crt", "c.key")
+    s.socket = c.wrap_socket(s.socket, server_side=True)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    with open("chrome-command-line", "w") as f:
+        f.write('chrome --disable-fre --no-first-run --no-default-browser-check --ignore-certificate-errors --host-resolver-rules="MAP portal.infosolut.com.br:443 10.0.2.2:8443"')
+    adb("push", "chrome-command-line", "/data/local/tmp/chrome-command-line")
+    sh(f"chmod 644 /data/local/tmp/chrome-command-line; am set-debug-app --persistent {CHROME}; pm grant {CHROME} android.permission.POST_NOTIFICATIONS; am force-stop {CHROME}")
+    sh("am start -a android.intent.action.VIEW -d https://portal.infosolut.com.br/")
+    no = acha("Central de mentira", 90)
+    versao = re.search(r"versionName=(\S+)", sh(f"dumpsys package {CHROME}"))
+    sh("input keyevent 3")
+    return bool(no and central["pedidos"]), f"Chrome {versao and versao[1]}; {texto()[:100] if not no else 'página aberta'}"
+
+
+def na_frente():
+    return PACOTE in sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'")
+
+
+def volta_da_central(numero, t=30):
+    """Espera o aplicativo pedir o computador à Central e ela chamar de volta. Devolve (pediu o certo, como abriu)."""
+    fim = time.time() + t
+    while not central["pedidos"] and time.time() < fim:
+        time.sleep(0.5)
+    certo = central["pedidos"] == ["/app/acesso-remoto?p2p=" + numero]
+    fim = time.time() + 12
+    while time.time() < fim:
+        if na_frente():
+            return certo, "abriu sozinho"
+        time.sleep(1)
+    foto(f"{n:02d}-central")
+    b = toca(r"^Abrir o aplicativo$", 20)
+    for _ in range(10):
+        if na_frente():
+            return certo, "abriu com 1 toque"
+        time.sleep(1)
+    return False, f"não abriu (botão: {bool(b)}; pedidos: {central['pedidos']})"
+
+
+def digita_o_numero():
+    """A seta ao lado do número; se ela não responder, a tecla Ir do teclado, que faz o mesmo."""
+    volta_ao_inicio()
+    central["pedidos"].clear()
+    toca(r"^Controle um Computador Remoto$")
+    tela()
+    campo = re.findall(r'<node [^>]*EditText[^>]*bounds="([^"]+)"', adb("exec-out", "cat", "/sdcard/t.xml"))
+    if not campo:
+        return False, "não achei o campo do número: " + texto()[:200]
+    b = list(map(int, re.findall(r"\d+", campo[0])))
+    alto = (b[1] + b[3]) // 2
+    sh(f"input tap {(b[0] + b[2]) // 2} {alto}")
+    time.sleep(1)
+    sh(f"input text {INVENTADO}")
+    time.sleep(1)
+    foto(f"{n:02d}-digitado")
+    sh(f"input tap {b[2] + 78} {alto}")
+    time.sleep(6)
+    seta = bool(central["pedidos"])
+    if not seta:
+        sh("input keyevent 66")
+    certo, como = volta_da_central(INVENTADO)
+    no = acha(NAO_EXISTE, 60)
+    time.sleep(8)
+    return certo and bool(no) and len(central["pedidos"]) == 1, f"pela seta: {seta}; pediu o número certo à Central: {certo}; {como}; {no and no[0]}; pedidos: {len(central['pedidos'])}"
 
 
 def espera_ligar():
@@ -361,16 +460,17 @@ def senha_muda_e_volta_pelo_link():
 
 
 def senha_muda_e_volta_sozinho():
-    """Sem link não existe senha nova: ou o acesso não caiu, ou o aviso manda abrir de novo pela Central, sem pedir senha."""
+    """Ou o acesso não caiu, ou o aplicativo busca a senha nova na Central, uma vez, sem pedir senha."""
+    central["pedidos"].clear()
     antes = pc_saidas()
     sh("input keyevent 3")
     time.sleep(60)
     pc_senha()
     caiu = pc_saidas() > antes
     recentes()
-    v = ve_o_pc(25)
-    certo = re.search(r"Abra de novo pela Central", v[2]) and not re.search(r"Reiniciado|conectar novamente", v[2]) if caiu else v[0]
-    return bool(certo), f"caiu: {caiu}; viu o computador: {v[0]}; {v[2]}"
+    certo, como = volta_da_central(pc["id"]) if caiu else (True, "não precisou da Central")
+    v = ve_o_pc()
+    return certo and v[0] and len(central["pedidos"]) == int(caiu), f"caiu: {caiu}; {como}; viu o computador: {v[0]}; {v[2]}"
 
 
 def sai_e_volta_pelo_icone():
@@ -427,13 +527,72 @@ def senha_trocada():
 
 
 def senha_antiga():
+    """Link com a senha vencida: busca a nova na Central sozinho e entra."""
     velha = pc["senha"]
     pc_senha()
+    central["pedidos"].clear()
     sh(f"am force-stop {PACOTE}")  # com o acesso ligado, o link do mesmo computador só volta a ele
     time.sleep(2)
     abre_link(pc["id"], velha)
-    no = acha(r"Abra de novo pela Central", 60)  # o título "Senha incorreta" só aparece na foto
-    return bool(no and acha(r"^Abrir a Central$", 5)), no[0] if no else " / ".join(x[0] for x in tela())[:250]
+    certo, como = volta_da_central(pc["id"], 60)
+    v = ve_o_pc()
+    time.sleep(8)
+    return certo and v[0] and len(central["pedidos"]) == 1, f"foi à Central sozinho: {certo}; {como}; viu o computador: {v[0]}; pedidos: {len(central['pedidos'])}; {v[2]}"
+
+
+def recusada_duas_vezes():
+    """A senha que a Central manda também não serve: para no aviso, sem laço e sem pedir senha. Só o toque abre a Central de novo."""
+    central["pedidos"].clear()
+    central["recusa"] = True
+    sh(f"am force-stop {PACOTE}")
+    time.sleep(2)
+    abre_link(pc["id"], "senha-vencida")
+    certo, como = volta_da_central(pc["id"], 60)
+    no = acha(r"Abra de novo pela Central", 60)
+    time.sleep(20)
+    pediu = re.search(r"(?i)lembrar|digite|insira", texto())
+    sozinho = len(central["pedidos"])
+    foto(f"{n:02d}-aviso")
+    central["recusa"] = False
+    central["pedidos"].clear()
+    toca(r"^Abrir a Central$", 5)
+    certo2, como2 = volta_da_central(pc["id"])
+    v = ve_o_pc()
+    return certo and bool(no) and not pediu and sozinho == 1 and certo2 and v[0], (
+        f"vezes que abriu a Central sozinho: {sozinho}; {como}; aviso: {bool(no)}; pediu senha: {bool(pediu)}; depois do toque: {certo2}, {como2}, viu o computador: {v[0]}")
+
+
+def no_recente(acao):
+    """Da tela inicial, acha o computador nos recentes, faz a ação nele e espera entrar pela Central."""
+    central["pedidos"].clear()
+    sh(f"am force-stop {PACOTE}")
+    sh(f"am start -n {PACOTE}/com.carriez.flutter_hbb.MainActivity")
+    toca(r"^Controle um Computador Remoto$", 60)
+    numero = f"{int(pc['id']):,}".replace(",", " ")
+    no = acha(f"{pc['id']}|{numero}|runner@|root@", 20)
+    if not no:
+        return False, "não achei o recente: " + " / ".join(x[0] for x in tela())[:250]
+    extra = acao(no)
+    certo, como = volta_da_central(pc["id"])
+    v = ve_o_pc()
+    time.sleep(8)
+    return certo and v[0] and len(central["pedidos"]) == 1 and extra is not False, f"pediu à Central: {certo}; {como}; viu o computador: {v[0]}; pedidos: {len(central['pedidos'])}; {extra}"
+
+
+def toque_no_recente():
+    return no_recente(lambda no: sh(f"input tap {no[1]} {no[2]}"))
+
+
+def menu_do_recente():
+    """O menu do recente só tem Conectar, que também passa pela Central."""
+    def acao(no):
+        sh(f"input tap 1010 {no[2]}")  # os três pontos, na ponta do cartão
+        time.sleep(2)
+        t = texto()
+        foto(f"{n:02d}-menu")
+        toca(r"^Conectar", 5)
+        return False if re.search(r"Transferir|Terminal|aprova", t) or "Conectar" not in t else "menu certo"
+    return no_recente(acao)
 
 
 def computador_caiu():
@@ -514,16 +673,18 @@ BASICO = [
     ("Link com o aplicativo fechado", link_fechado), ("Voltar depois do erro", volta_ao_inicio),
     ("Link com o aplicativo aberto", link_aberto), ("Segundo link com o erro na tela", segundo_link), ("Voltar de novo", volta_ao_inicio),
     ("Voltar sai do aplicativo", voltar_sai), ("Instalar por cima", por_cima),
+    ("Central de mentira no ar", central_no_ar), ("Número digitado abre a Central", digita_o_numero),
 ]
 SESSAO = [
-    ("Instala", instala), ("Computador de teste no ar", prepara_pc), ("Link repetido com o aplicativo fechado", link_frio_repetido),
+    ("Instala", instala), ("Central de mentira no ar", central_no_ar), ("Computador de teste no ar", prepara_pc), ("Link repetido com o aplicativo fechado", link_frio_repetido),
     ("Link enquanto o aplicativo abre", link_enquanto_abre), ("Link abre o computador", link_frio), ("Sai e volta pelos Recentes", sai_e_volta),
     ("Sai e volta pelo ícone", sai_e_volta_pelo_icone), ("Fora por 60 s", sai_60),
     ("Fora por 20 s, a senha muda e volta pelo link", senha_muda_e_volta_pelo_link), ("A senha muda e volta sozinho", senha_muda_e_volta_sozinho),
     ("Link novo depois disso", liga), ("Mesmo link com a sessão viva", mesmo_link_com_sessao_viva), ("Mesmo link e depois a ligação cai", link_repetido_e_depois_cai),
     ("Outro número com a sessão viva", outro_numero_com_sessao_viva), ("Volta ao primeiro", liga), ("Senha trocada, link novo", senha_trocada),
-    ("Link com a senha antiga", senha_antiga), ("Link certo depois da senha errada", liga), ("Computador caiu e voltou com outra senha", computador_caiu),
+    ("Senha vencida busca outra na Central", senha_antiga), ("Recusada duas vezes", recusada_duas_vezes), ("Link certo depois da senha errada", liga), ("Computador caiu e voltou com outra senha", computador_caiu),
     ("Encerrado pelo Android e reaberto", encerrado_pelo_android), ("Link depois de encerrado", liga), ("Voltar com a pergunta aberta", voltar_na_pergunta), ("Link antes de sair", liga), ("Sair da sessão", sair_da_sessao),
+    ("Toque no recente", toque_no_recente), ("Menu do recente", menu_do_recente),
 ]
 
 

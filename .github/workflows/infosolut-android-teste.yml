@@ -10,7 +10,7 @@ on:
     inputs:
       execucao:
         description: "Número da execução que gerou o APK"
-        default: "53241698390"
+        default: "53250424440"
       sessao:
         description: "Só o teste com um computador do outro lado"
         type: boolean
@@ -21,7 +21,7 @@ permissions:
   actions: read # baixar o APK de outra execução
 
 env:
-  EXECUCAO: ${{ inputs.execucao || '53241698390' }}
+  EXECUCAO: ${{ inputs.execucao || '53250424440' }}
   LINUX: "52659097486" # execução do roteiro Linux (1.5.510): o computador descartável que o celular acessa
 
 jobs:
