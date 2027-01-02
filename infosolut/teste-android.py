@@ -1,8 +1,9 @@
 """Passa o APK do InfosolutPeerToPeer pelos passos do técnico num celular Android virtual (ver infosolut-android-teste.yml).
 
-Uso: teste-android.py <apk> <pasta de saída>. Cada passo guarda foto, textos da tela e registro de erros.
+Uso: teste-android.py <apk> <pasta de saída> [sessao]. Com "sessao", a própria máquina vira o computador acessado
+(precisa do pacote Linux instalado), com senha sorteada na hora. Cada passo guarda foto, textos da tela e registro de erros.
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, secrets, struct, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 PACOTE = "br.com.infosolut.peertopeer"
@@ -15,6 +16,13 @@ SERVICO = "MainService"
 apk, saida = sys.argv[1], sys.argv[2]
 os.makedirs(saida, exist_ok=True)
 resultados, n = [], 0
+segredos = []  # o resultado é público: nada disto vai para arquivo nem para o registro
+
+
+def limpa(t):
+    for s in segredos:
+        t = t.replace(s, "***")
+    return t
 
 
 def adb(*a, t=60):
@@ -80,7 +88,7 @@ def foto(nome):
     with open(f"{saida}/{nome}.png", "wb") as f:
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout)
     with open(f"{saida}/{nome}.txt", "w", encoding="utf-8") as f:
-        f.write("\n---\n".join(no[0] for no in tela()))
+        f.write(limpa("\n---\n".join(no[0] for no in tela())))
 
 
 def passo(titulo, f):
@@ -100,19 +108,20 @@ def passo(titulo, f):
         nossa = PACOTE in queda
         registro = adb("logcat", "-d", "-v", "time")
         with open(f"{saida}/{nome}.log", "w", encoding="utf-8") as g:
-            g.write("== QUEDAS\n" + queda + "\n== REGISTRO\n" + "\n".join(
-                l for l in registro.splitlines() if re.search(r"[EF]/|flutter|peertopeer|AndroidRuntime|ffi|MainService", l)))
+            g.write(limpa("== QUEDAS\n" + queda + "\n== REGISTRO\n" + "\n".join(
+                l for l in registro.splitlines() if re.search(r"[EF]/|flutter|peertopeer|AndroidRuntime|ffi|MainService", l))))
         if nossa:
             ok, obs = False, f"{obs}; O APLICATIVO CAIU"
     except Exception as e:
         obs = f"{obs}; sem foto: {e}"
-    resultados.append({"passo": nome, "titulo": titulo, "ok": bool(ok), "obs": str(obs)})
+    obs = limpa(str(obs))
+    resultados.append({"passo": nome, "titulo": titulo, "ok": bool(ok), "obs": obs})
     print("PASSOU" if ok else "FALHOU", nome, obs, flush=True)
 
 
-def abre_link(numero):
+def abre_link(numero, senha=""):
     # Mesma forma que a Central usa no Android: intent:// com o nosso pacote.
-    u = f"intent://connection/new/{numero}#Intent;scheme=infosolutpeertopeer;package={PACOTE};end"
+    u = f"intent://connection/new/{numero}{"?password=" + senha if senha else ""}#Intent;scheme=infosolutpeertopeer;package={PACOTE};end"
     return sh(f"am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE '{u}'")
 
 
@@ -267,6 +276,210 @@ def por_cima():
     return "Success" in r and a[0], f"{r[-60:]}; {a[1]}"
 
 
+# ---- Com um computador do outro lado: esta máquina, numa tela virtual toda roxa.
+LINUX = "infosolutpeertopeer"
+pc = {"id": "", "senha": ""}
+
+
+def pc_liga():
+    subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(15)
+
+
+def pc_desliga():
+    # Os colchetes evitam que o comando ache a si mesmo.
+    subprocess.run(["sudo", "pkill", "-9", "-f", "[i]nfosolutpeertopeer.*--"])
+    time.sleep(3)
+
+
+def pc_senha():
+    pc["senha"] = secrets.token_hex(8)
+    segredos.append(pc["senha"])
+    print("::add-mask::" + pc["senha"], flush=True)
+    r = subprocess.run(["sudo", LINUX, "--password-stdin"], input=pc["senha"] + "\n", capture_output=True, text=True, timeout=60)
+    return limpa(r.stdout + r.stderr).strip()
+
+
+def pc_saidas():
+    """Quantas conexões o computador já viu terminar: diz se a sessão caiu ou foi aproveitada."""
+    r = subprocess.run("sudo grep -rhc 'Connection closed' /root/.local/share/logs | paste -sd+ | bc", shell=True, capture_output=True, text=True)
+    return int(r.stdout.strip() or 0)
+
+
+def roxo():
+    d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60).stdout
+    w, h = struct.unpack_from("<II", d)
+    ini = len(d) - w * h * 4
+    pontos = [d[ini + 4 * (y * w + x):][:3] for y in range(0, h, h // 60) for x in range(0, w, w // 30)]
+    return sum(abs(r - 0xC0) < 50 and g < 60 and abs(b - 0xC0) < 50 for r, g, b in pontos) / len(pontos)
+
+
+def ve_o_pc(t=45):
+    """Espera a tela do computador, sem nada por cima. Devolve (viu, segundos, textos)."""
+    ini = time.time()
+    while time.time() - ini < t:
+        if roxo() > 0.08 and not re.search("Conectando", "\n".join(x[0] for x in tela())):
+            return True, round(time.time() - ini, 1), ""
+        time.sleep(0.5)
+    return False, t, " / ".join(x[0] for x in tela())[:250]
+
+
+def liga(senha=None, numero=None):
+    antes = pc_saidas()
+    abre_link(numero or pc["id"], senha or pc["senha"])
+    v = ve_o_pc()
+    return v[0], f"{v[1]} s; conexões encerradas no computador: {antes} > {pc_saidas()}; {v[2]}"
+
+
+def recentes():
+    sh("input keyevent KEYCODE_APP_SWITCH")
+    time.sleep(3)
+    sh("input tap 540 1100")
+    time.sleep(3)
+
+
+def prepara_pc():
+    subprocess.run("sudo systemctl disable --now infosolutpeertopeer; sudo pkill -9 -f '[i]nfosolutpeertopeer.*--'", shell=True)
+    subprocess.Popen(["Xvfb", ":99", "-screen", "0", "1280x720x24", "-noreset"])
+    time.sleep(2)
+    subprocess.run(["xsetroot", "-solid", "#C000C0"], env={**os.environ, "DISPLAY": ":99"})
+    pc_liga()
+    r = pc_senha()
+    i = subprocess.run(["sudo", LINUX, "--get-id"], capture_output=True, text=True, timeout=60).stdout
+    achado = re.findall(r"^\d{6,}$", i, re.M)
+    if achado:
+        pc["id"] = achado[-1]
+        segredos.extend([pc["id"], f"{int(pc['id']):,}".replace(",", " ")])  # o aplicativo mostra o número com espaços
+        print("::add-mask::" + pc["id"], flush=True)
+    return bool(pc["id"]), r
+
+
+def link_frio():
+    sh(f"am force-stop {PACOTE}")
+    time.sleep(2)
+    return liga()
+
+
+def sai_e_volta():
+    antes = pc_saidas()
+    sh("input keyevent 3")
+    time.sleep(20)
+    recentes()
+    v = ve_o_pc()
+    return v[0] and pc_saidas() == antes, f"{v[1]} s; encerradas: {antes} > {pc_saidas()}; {v[2]}"
+
+
+def sai_e_volta_pelo_icone():
+    antes = pc_saidas()
+    sh("input keyevent 3")
+    time.sleep(5)
+    sh(f"monkey -p {PACOTE} -c android.intent.category.LAUNCHER 1")
+    v = ve_o_pc()
+    return v[0] and pc_saidas() == antes, f"{v[1]} s; encerradas: {antes} > {pc_saidas()}; {v[2]}"
+
+
+def mesmo_link_com_sessao_viva():
+    sh("input keyevent 3")
+    time.sleep(3)
+    return liga()
+
+
+def outro_numero_com_sessao_viva():
+    abre_link(INVENTADO)
+    no = acha(NAO_EXISTE, 60)
+    return bool(no), no and no[0]
+
+
+def senha_trocada():
+    velha = pc["senha"]
+    r = pc_senha()
+    v = liga()
+    return v[0], f"{r}; {v[1]}; a antiga era outra: {velha != pc['senha']}"
+
+
+def senha_antiga():
+    velha = pc["senha"]
+    pc_senha()
+    abre_link(pc["id"], velha)
+    no = acha(r"(?i)senha incorreta|senha errada|Wrong Password", 60)
+    return bool(no), no[0] if no else " / ".join(x[0] for x in tela())[:250]
+
+
+def computador_caiu():
+    pc_desliga()
+    time.sleep(25)
+    foto(f"{n:02d}-caido")
+    caido = " / ".join(x[0] for x in tela())[:150]
+    pc_liga()
+    pc_senha()
+    v = liga()
+    return v[0], f"na queda: {caido}; depois do link: {v[1]}"
+
+
+def encerrado_pelo_android():
+    sh("input keyevent 3")
+    time.sleep(5)
+    sh(f"am kill {PACOTE}")
+    time.sleep(3)
+    morto = not vivo()
+    recentes()
+    time.sleep(8)
+    t = " / ".join(x[0] for x in tela())[:250]
+    return morto and roxo() > 0.08, f"processo encerrado: {morto}; ao voltar pelos Recentes: {t}"
+
+
+def link_enquanto_abre():
+    certos, notas = 0, []
+    for espera in (0, 0.3, 0.7, 1.2, 2, 3):
+        sh(f"am force-stop {PACOTE}")
+        time.sleep(1)
+        sh(f"am start -n {PACOTE}/com.carriez.flutter_hbb.MainActivity")
+        time.sleep(espera)
+        abre_link(INVENTADO)
+        ok = bool(acha(NAO_EXISTE, 25))
+        if not ok:
+            foto(f"{n:02d}-perdido-{espera}")
+        certos += ok
+        notas.append(f"{espera}s={'sim' if ok else 'NÃO'}")
+    return certos == 6, " ".join(notas)
+
+
+def link_frio_repetido():
+    certos = 0
+    for _ in range(8):
+        sh(f"am force-stop {PACOTE}")
+        time.sleep(1)
+        abre_link(INVENTADO)
+        certos += bool(acha(NAO_EXISTE, 25))
+    return certos == 8, f"{certos} de 8"
+
+
+def sair_da_sessao():
+    sh("input keyevent 4")
+    time.sleep(3)
+    foto(f"{n:02d}-pergunta")
+    toca(r"^OK$", 5)
+    time.sleep(3)
+    return bool(vivo()), "tela depois de sair: " + " / ".join(x[0] for x in tela())[:250]
+
+
+BASICO = [
+    ("Instala", instala), ("Abre", abre), ("Link com o aplicativo fechado", link_fechado), ("Voltar depois do erro", volta_ao_inicio),
+    ("Link com o aplicativo aberto", link_aberto), ("Segundo link com o erro na tela", segundo_link), ("Voltar de novo", volta_ao_inicio),
+    ("Voltar sai do aplicativo", voltar_sai), ("Compartilhar tela: iniciar", iniciar), ("Continua ligado depois de 20 s", continua_ligado),
+    ("Permissão e aviso na barra", avisos), ("Girar a tela compartilhando", gira), ("Parar", parar), ("Reiniciar não religa", reinicia),
+    ("Instalar por cima", por_cima),
+]
+SESSAO = [
+    ("Instala", instala), ("Computador de teste no ar", prepara_pc), ("Link repetido com o aplicativo fechado", link_frio_repetido),
+    ("Link enquanto o aplicativo abre", link_enquanto_abre), ("Link abre o computador", link_frio), ("Sai e volta pelos Recentes", sai_e_volta),
+    ("Sai e volta pelo ícone", sai_e_volta_pelo_icone), ("Mesmo link com a sessão viva", mesmo_link_com_sessao_viva),
+    ("Outro número com a sessão viva", outro_numero_com_sessao_viva), ("Volta ao primeiro", liga), ("Senha trocada, link novo", senha_trocada),
+    ("Link com a senha antiga", senha_antiga), ("Link certo depois da senha errada", liga), ("Computador caiu e voltou com outra senha", computador_caiu),
+    ("Encerrado pelo Android e reaberto", encerrado_pelo_android), ("Link depois de encerrado", liga), ("Sair da sessão", sair_da_sessao),
+]
+
+
 def principal():
     adb("root")
     time.sleep(3)
@@ -276,21 +489,8 @@ def principal():
     espera_ligar()
     dados = {k: sh("getprop " + k) for k in ("ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abilist", "persist.sys.locale")}
     print(dados, flush=True)
-    passo("Instala", instala)
-    passo("Abre", abre)
-    passo("Link com o aplicativo fechado", link_fechado)
-    passo("Voltar depois do erro", volta_ao_inicio)
-    passo("Link com o aplicativo aberto", link_aberto)
-    passo("Segundo link com o erro na tela", segundo_link)
-    passo("Voltar de novo", volta_ao_inicio)
-    passo("Voltar sai do aplicativo", voltar_sai)
-    passo("Compartilhar tela: iniciar", iniciar)
-    passo("Continua ligado depois de 20 s", continua_ligado)
-    passo("Permissão e aviso na barra", avisos)
-    passo("Girar a tela compartilhando", gira)
-    passo("Parar", parar)
-    passo("Reiniciar não religa", reinicia)
-    passo("Instalar por cima", por_cima)
+    for titulo, f in SESSAO if "sessao" in sys.argv[3:] else BASICO:
+        passo(titulo, f)
     with open(f"{saida}/resultado.json", "w", encoding="utf-8") as f:
         json.dump({"aparelho": dados, "passos": resultados}, f, ensure_ascii=False, indent=1)
     linhas = [f"### Android {dados['ro.build.version.release']}", "| Passo | Resultado | Observação |", "|---|---|---|"]

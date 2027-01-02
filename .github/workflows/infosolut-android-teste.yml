@@ -11,6 +11,10 @@ on:
       execucao:
         description: "Número da execução que gerou o APK"
         default: "53206147660"
+      sessao:
+        description: "Só o teste com um computador do outro lado"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,10 +22,12 @@ permissions:
 
 env:
   EXECUCAO: ${{ inputs.execucao || '53206147660' }}
+  LINUX: "52659097486" # execução do roteiro Linux (1.5.510): o computador descartável que o celular acessa
 
 jobs:
   celular:
     name: Android ${{ matrix.android }}
+    if: ${{ !inputs.sessao && !contains(github.event.head_commit.message, '[sessao]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -69,5 +75,64 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: teste-android-${{ matrix.android }}
+          path: saida
+          retention-days: 5
+
+  # O celular acessa esta mesma máquina, com número e senha que só existem durante o teste.
+  sessao:
+    name: Sessão no Android ${{ matrix.android }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: 15, api: 35 }
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: InfosolutPeerToPeer-android-arm64
+          path: apk
+          run-id: ${{ env.EXECUCAO }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: InfosolutPeerToPeer-linux-x64
+          path: pc
+          run-id: ${{ env.LINUX }}
+          github-token: ${{ github.token }}
+
+      - name: Fechar o caminho até a Central, instalar o computador de teste e ligar o KVM
+        run: |
+          (cd apk && sha256sum -c SHA256SUMS-arm64.txt)
+          sudo iptables -I OUTPUT -p tcp -d portal.infosolut.com.br --dport 443 -j REJECT
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb x11-xserver-utils bc "$(find "$PWD/pc" -name '*.deb' | head -1)"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Testar
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          ram-size: 4096M
+          disable-animations: true
+          script: python3 infosolut/teste-android.py apk/*.apk saida sessao
+
+      - name: Guardar fotos e registros
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: teste-sessao-${{ matrix.android }}
           path: saida
           retention-days: 5
