@@ -195,7 +195,7 @@ def voltar_sai():
 
 
 def so_acessa():
-    """Não pede nada do compartilhamento, e nem o administrador do aparelho consegue ligar o serviço dele."""
+    """Não pede nada do compartilhamento, e os serviços dele não existem no aplicativo."""
     d = sh(f"dumpsys package {PACOTE}")
     pedidas = set(re.findall(r"^ +([\w.]+)", d.split("requested permissions:")[1].split("install permissions:")[0], re.M))
     ligou = [s for s in ("MainService", "InputService", "FloatingWindowService")
@@ -209,21 +209,37 @@ def sem_compartilhar():
 
 
 def nao_recebe():
-    """Ninguém entra: nenhuma porta aberta e nenhum registro no servidor. O link no fim prova que a contagem funciona."""
-    def pacotes():
-        return sum(int(x) for x in re.findall(r"^\s*(\d+) .*dpt:21116", sh("iptables -nvxL OUTPUT"), re.M))
-    for p in ("udp", "tcp"):
-        sh(f"iptables -I OUTPUT -p {p} --dport 21116")
+    """Ninguém entra: nenhuma porta aberta e nenhum registro no servidor. Um pacote UDP nosso e o link provam que a contagem funciona."""
+    # Contador e portas só o root vê, e o root pedido em principal() se perde ao reiniciar: sem ele, tudo daria zero.
+    adb("root")
+    time.sleep(3)
+    adb("wait-for-device")
+    for c in ("iptables", "ip6tables"):
+        for p in ("udp", "tcp"):
+            sh(f"{c} -w -I OUTPUT -p {p} --dport 21116")
+
+    def pacotes(p):
+        regras = re.findall(rf"^\s*(\d+) .*{p} dpt:21116", sh("iptables -w -nvxL OUTPUT; ip6tables -w -nvxL OUTPUT"), re.M)
+        assert len(regras) == 2, f"sem contador: {sh('id; iptables -w -nvxL OUTPUT')[:300]}"
+        return sum(map(int, regras))
+
+    def portas(tipo):
+        linhas = [x.split() for x in sh(f"cat /proc/net/{tipo} /proc/net/{tipo}6").splitlines()]
+        assert sum("local_address" in x for x in linhas) == 2, f"sem a lista de portas {tipo}"
+        return [(int(x[1].split(":")[1], 16), x[3]) for x in linhas if len(x) > 7 and x[7] == dono]
+    sh("echo x | timeout 3 nc -u 127.0.0.1 21116")
+    udp = pacotes("udp")
     time.sleep(20)  # a medição da rede que o programa faz ao abrir
-    antes = pacotes()
+    antes = pacotes("udp"), pacotes("tcp")
     time.sleep(45)  # quem espera conexão se registra a cada 15 s
-    parado = pacotes() - antes
+    parado = pacotes("udp") - antes[0], pacotes("tcp") - antes[1]
     dono = sh(f"stat -c %u /data/data/{PACOTE}")
-    portas = [c[1].split(":")[1] for c in map(str.split, sh("cat /proc/net/tcp /proc/net/tcp6").splitlines()) if len(c) > 7 and c[3] == "0A" and c[7] == dono]
-    portas += [c[1].split(":")[1] for c in map(str.split, sh("cat /proc/net/udp /proc/net/udp6").splitlines()) if len(c) > 7 and c[7] == dono and int(c[1].split(":")[1], 16) in range(21115, 21120)]
+    assert dono.isdigit(), dono
+    abertas = [p for p, estado in portas("tcp") if estado == "0A"] + [p for p, _ in portas("udp") if p in range(21115, 21120)]
     abre_link(INVENTADO)
-    saiu = bool(acha(NAO_EXISTE, 60)) and pacotes() - antes > parado
-    return dono.isdigit() and not parado and not portas and saiu, f"pacotes de registro em 45 s: {parado}; portas abertas: {portas}; a saída funciona e é contada: {saiu}"
+    saida_tcp = pacotes("tcp") - antes[1] if acha(NAO_EXISTE, 60) else 0
+    return udp and saida_tcp and parado == (0, 0) and not abertas, (
+        f"pacotes em 45 s parado (UDP, TCP): {parado}; portas abertas: {abertas}; prova do contador: UDP nosso {udp}, TCP do link {saida_tcp}")
 
 
 def por_cima():
