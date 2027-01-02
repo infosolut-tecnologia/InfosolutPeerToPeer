@@ -1202,6 +1202,11 @@ DESLIZES = {
     "remonta o que já foi enviado": ("c:oi |w:300|m:bom dia", "oi bom dia"),
     "remonta onde acha que o cursor está": ("c:oi bom |w:300|s:-3|w:400|m:teste yt", "oi bom teste yt"),
     "remonta onde acha que está, sem pausa": ("c:oi bom |w:300|p:0|s:-3|m:teste yt", "oi bom teste yt"),
+    "volta à palavra antiga": ("t:oi |s:-1|g:oi|t:bom a", "oi bom a"),
+    "volta à palavra antiga, sem pausa": ("p:0|t:oi |s:-1|g:oi|t:bom a", "oi bom a"),
+    "volta à palavra antiga e apaga": ("t:oi |s:-1|g:oi|a|t:bom", "oibom"),
+    "volta à palavra antiga depois de digitar": ("c:oi |w:300|s:-1|m:b|g:oib|t:om a", "oi bom a"),
+    "volta à palavra antiga e troca": ("t:oi |s:-1|g:oi|t:bon|u:oibom |t:x", "oi bom x"),
     "dois espaços viram ponto": ("t:oi |q|t:bom", "oi. bom"),
     "dois espaços viram ponto, remontando": ("t:oi |w:300|Q|t:bom", "oi. bom"),
     "dois espaços viram ponto depois de deslizar": ("t:oi bom|f|s:-3|w:400|t: |q|t:dia", "oi bom. dia"),
@@ -1249,7 +1254,7 @@ TECLADO = [
     ("Digitação rápida", rapida), ("O que o Gboard faz sozinho", compara), ("Outro teclado, deslizando no espaço", deslizes), ("Teclado físico em outro programa", fisico_em_outro_programa), ("Teclado físico", vezes(4, teclado_fisico)),
 ]
 REPETE = [("Apagar depois do acento", vezes(30, acento_apagado)), ("Apaga e segue", vezes(30, apaga_e_segue))]
-DESLIZA = [("O que o Gboard faz sozinho", compara), ("Outro teclado, deslizando no espaço", deslizes)]
+DESLIZA = [("Cursor pela barra de espaço", cursor_na_barra), ("Teclado físico", vezes(8, teclado_fisico)), ("O que o Gboard faz sozinho", compara), ("Outro teclado, deslizando no espaço", deslizes)]
 BASICO = [
     ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
     ("Não mostra a tela de compartilhar", sem_compartilhar), ("Não recebe conexão", nao_recebe), ("Voltar ao início", volta_ao_inicio),

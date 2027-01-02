@@ -27,6 +27,8 @@ import android.widget.TextView;
  *   f       fecha a palavra em montagem        r   volta a montar a palavra onde está o cursor
  *   b:2     apaga com deleteSurroundingText    k:2 apaga com a tecla
  *   e       Enter                              u:x troca a palavra em montagem por x (correção automática)
+ *   g:oi    sem ouvir que o cursor voltou ao fim, volta a montar a palavra antiga onde acha que está
+ *   a       apaga a última letra da palavra em montagem
  *   z:abc   a cada letra apaga a palavra já enviada e envia ela inteira de novo
  *   m:abc   a cada letra volta a montar a palavra já enviada, no lugar onde o teclado acha que o cursor está
  *   q       segundo espaço vira ". " apagando o primeiro        Q   o mesmo, remontando o primeiro
@@ -192,6 +194,16 @@ public class Teclado extends InputMethodService {
                     if (achaQueEsta >= 0) achaQueEsta = onde;
                     break;
                 }
+                case 'g':
+                    ic.setComposingRegion(achaQueEsta - valor.length(), achaQueEsta);
+                    montando = valor;
+                    noMeio = valor.length();
+                    break;
+                case 'a':
+                    montando = montando.substring(0, --noMeio);
+                    ic.setComposingText(montando, 1);
+                    dorme(pausa);
+                    break;
                 case 'q':
                     ic.beginBatchEdit();
                     ic.deleteSurroundingText(1, 0);

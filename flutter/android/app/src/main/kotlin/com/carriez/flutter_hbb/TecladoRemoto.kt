@@ -41,10 +41,20 @@ class TecladoRemoto(
 
     /** A palavra que o teclado ainda monta, dentro de [tudo]. */
     private var monta: IntRange? = null
+        set(valor) {
+            field = valor
+            velha = ""
+        }
+
+    /** Começo da palavra em montagem que é texto antigo, onde o teclado acha que está: fica como está no computador. */
+    private var velha = ""
     private var lote = 0
 
     /** Onde o teclado acha que o cursor está, se ele andou e ainda não ouviu que aqui o cursor não sai do fim. */
     private var achaQueEsta = 0
+
+    /** Onde ele parou ao andar: o que vem depois disso, para ele, está no fim de [tudo]. */
+    private var parou = 0
     private var atual: Ligacao? = null
 
     init {
@@ -66,6 +76,8 @@ class TecladoRemoto(
         if (!isFocused) return
         imm.hideSoftInputFromWindow(windowToken, 0)
         flutter.requestFocus()
+        // Na hora: logo depois a janela deixa de aceitar teclado, e as letras do teclado físico iriam para cá, já fechado.
+        imm.restartInput(flutter)
     }
 
     override fun onCheckIsTextEditor() = true
@@ -80,6 +92,7 @@ class TecladoRemoto(
         monta = null
         lote = 0
         achaQueEsta = tudo.length
+        parou = tudo.length
         out.initialSelStart = tudo.length
         out.initialSelEnd = tudo.length
         return Ligacao().also { atual = it }
@@ -100,13 +113,29 @@ class TecladoRemoto(
         val antes = tudo.substring(de)
         tudo.replace(de, ate, novo)
         monta = montando
-        achaQueEsta += novo.length - (ate - de)
+        achaQueEsta = maxOf(0, achaQueEsta + novo.length - (ate - de))
+        parou = minOf(parou, achaQueEsta)
         val depois = tudo.substring(de)
         if (antes != depois) manda(antes, depois)
         avisa()
     }
 
     private fun escreve(texto: String, montando: Boolean) {
+        val antiga = velha
+        if (antiga.isNotEmpty()) {
+            // Uma letra a menos na palavra antiga é um apagar; mais letras, só as novas entram; outra palavra entra inteira.
+            if (texto.length == antiga.length - 1 && antiga.startsWith(texto)) {
+                apagaUma()
+                if (montando) velha = texto
+                return
+            }
+            velha = ""
+            if (texto.length >= antiga.length && texto[0] == antiga[0]) {
+                escreve(texto.substring(antiga.length), montando)
+                if (montando) velha = antiga
+                return
+            }
+        }
         val m = monta
         val de = m?.first ?: tudo.length
         val ate = if (m == null) tudo.length else m.last + 1
@@ -141,13 +170,16 @@ class TecladoRemoto(
 
     /** O cursor está sempre no fim; é o que o teclado precisa ouvir, mesmo quando ele pede outra coisa. */
     private fun avisa() {
-        if (lote > 0) return
+        if (lote == 0) avisa(tudo.length)
+    }
+
+    private fun avisa(onde: Int) {
         val m = monta
-        imm.updateSelection(this, tudo.length, tudo.length, m?.first ?: -1, if (m == null) -1 else m.last + 1)
+        imm.updateSelection(this, onde, onde, m?.first ?: -1, if (m == null) -1 else m.last + 1)
     }
 
     private inner class Ligacao : BaseInputConnection(this@TecladoRemoto, true) {
-        private fun palavra() = monta?.let { tudo.substring(it.first, it.last + 1) } ?: ""
+        private fun palavra() = velha + (monta?.let { tudo.substring(it.first, it.last + 1) } ?: "")
 
         /** As perguntas do teclado (texto antes, depois, em volta) são respondidas por cima disto: só a palavra em montagem. */
         override fun getEditable(): Editable =
@@ -155,7 +187,7 @@ class TecladoRemoto(
 
         override fun getExtractedText(request: ExtractedTextRequest?, flags: Int) = ExtractedText().apply {
             text = palavra()
-            startOffset = tudo.length - text.length
+            startOffset = maxOf(0, tudo.length - text.length)
             partialStartOffset = -1
             partialEndOffset = -1
             selectionStart = text.length
@@ -191,17 +223,25 @@ class TecladoRemoto(
         }
 
         override fun setComposingRegion(start: Int, end: Int): Boolean {
-            val fim = maxOf(start, end)
-            val desvio = if (fim != tudo.length && fim == achaQueEsta) tudo.length - fim else 0
-            val de = (minOf(start, end) + desvio).coerceIn(0, tudo.length)
-            val ate = (fim + desvio).coerceIn(0, tudo.length)
-            monta = if (de == ate) null else de until ate
+            val inicio = minOf(start, end).coerceIn(0, tudo.length)
+            val fim = maxOf(start, end).coerceIn(0, tudo.length)
+            if (fim != tudo.length && fim == achaQueEsta) {
+                val de = tudo.length - (fim - maxOf(inicio, parou))
+                monta = if (de == tudo.length) null else de until tudo.length
+                velha = tudo.substring(inicio, maxOf(inicio, parou))
+            } else {
+                monta = if (inicio == fim) null else inicio until fim
+            }
             avisa()
             return true
         }
 
         override fun setSelection(start: Int, end: Int): Boolean {
-            achaQueEsta = end
+            val fim = end.coerceIn(0, tudo.length)
+            achaQueEsta = fim
+            parou = fim
+            // O Android só repassa o que muda: sem dizer que andou, o teclado nunca ouviria que o cursor voltou ao fim.
+            avisa(fim)
             avisa()
             return true
         }
