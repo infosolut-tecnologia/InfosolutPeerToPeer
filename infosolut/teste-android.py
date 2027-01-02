@@ -681,6 +681,8 @@ while True:
 
 def encerrado_de_proposito():
     """Quem está no computador toca em Desconectar: o celular mostra o motivo e não volta."""
+    # A sessão do passo anterior voltaria sozinha antes de a janela de acesso existir, e o link aproveitaria essa sessão.
+    sh(f"am force-stop {PACOTE}")
     pc_desliga()
     # Sem ninguém na tela, este computador parece estar na tela de entrada e nunca procura a janela de acesso.
     os.makedirs("sem-getent", exist_ok=True)
@@ -878,9 +880,9 @@ def fecha_teclado():
     sh("input keyevent 4")
     time.sleep(2)
     # Com teclado físico, o da tela vira uma barrinha e o Voltar pode já perguntar se quer fechar o acesso.
+    # Outro Voltar não fecha a pergunta: as teclas seguintes caíam nela e o espaço apertava OK.
     if "Tem certeza" in texto():
-        sh("input keyevent 4")
-        time.sleep(2)
+        toca("^Cancelar$")
 
 
 def abre_teclado(comeca=""):
