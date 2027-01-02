@@ -685,7 +685,7 @@ def encerrado_de_proposito():
     # Sem ninguém na tela, este computador parece estar na tela de entrada e nunca procura a janela de acesso.
     os.makedirs("sem-getent", exist_ok=True)
     with open("sem-getent/getent", "w") as f:
-        f.write("#!/bin/sh\n")
+        f.write(f"#!/bin/sh\necho x >> {os.getcwd()}/getent-chamado\n")
     os.chmod("sem-getent/getent", 0o755)
     pc_liga(15, f"PATH={os.getcwd()}/sem-getent:/usr/sbin:/usr/bin:/sbin:/bin")
     canal = subprocess.run("sudo find /tmp /run -type s -name ipc -path '*nfosolut*' 2>/dev/null | head -1", shell=True, capture_output=True, text=True).stdout.strip()
@@ -705,7 +705,7 @@ def encerrado_de_proposito():
         _, visto = caminho(60, chega=False)
         depois = pc_saidas()
         if not viu:
-            registro = subprocess.run("sudo sh -c 'cat $(ls -t $(find /root/.local/share/logs -name \"*.log\") | head -2)' | grep -vE 'HTTP|Audit|audit|TCP proxy|eartbeat|reqwest' | tail -60; sudo ls -la \"$(dirname '" + canal + "')\"; PATH=$PWD/sem-getent:$PATH sh -c 'getent passwd | wc -l'", shell=True, capture_output=True, text=True)
+            registro = subprocess.run("sudo sh -c 'cat $(ls -t $(find /root/.local/share/logs -name \"*.log\") | head -2)' | grep -vE 'HTTP|Audit|audit|TCP proxy|eartbeat|reqwest|audio|hwcodec|scrap' | tail -80; wc -l getent-chamado; ps axo pid,args | grep '[i]nfosolutpeertopeer' | cut -c1-120; sudo ls -la \"$(dirname '" + canal + "')\"; PATH=$PWD/sem-getent:$PATH sh -c 'getent passwd | wc -l'", shell=True, capture_output=True, text=True)
             print(limpa(re.sub(r"\d{6,}", "#", registro.stdout + registro.stderr)), flush=True)
     finally:
         subprocess.run(f"sudo pkill -f '[j]anela-do-acesso.py'; sudo rm -f '{canal}_cm'", shell=True)
