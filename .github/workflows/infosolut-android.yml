@@ -225,7 +225,7 @@ jobs:
           manifesto=$("$ferramentas/aapt2" dump xmltree --file AndroidManifest.xml "$apk")
           grep -q '"infosolutpeertopeer"' <<<"$manifesto"
           # O celular só acessa: nada do compartilhamento da tela pode voltar, nem por uma biblioteca.
-          if grep -E 'FOREGROUND_SERVICE|BOOT_COMPLETED|SYSTEM_ALERT_WINDOW|ACCESSIBILITY|BATTERY_OPT|WAKE_LOCK|POST_NOTIFICATIONS|MainService|InputService|FloatingWindow' <<<"$manifesto"; then
+          if grep -E 'FOREGROUND_SERVICE|BOOT_COMPLETED|SYSTEM_ALERT_WINDOW|ACCESSIBILITY|BATTERY_OPT|WAKE_LOCK|POST_NOTIFICATIONS|permission.CAMERA|MainService|InputService|FloatingWindow' <<<"$manifesto"; then
             echo "::error::O APK voltou a pedir o que era do compartilhamento da tela (AndroidManifest.xml)."; exit 1
           fi
           (cd SaidaAndroid && sha256sum *.apk | tee "SHA256SUMS-${{ matrix.nome }}.txt")
