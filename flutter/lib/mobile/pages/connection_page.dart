@@ -47,6 +47,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
   // https://github.com/flutter/flutter/issues/157244
   Iterable<Peer> _autocompleteOpts = [];
 
+  // Infosolut: no celular o acesso começa na Central; o número e os acessos recentes só aparecem para quem pedir.
+  bool _mostraNumero = !isAndroid;
+
   _ConnectionPageState() {
     _idController.addListener(() {
       _idEmpty.value = _idController.text.isEmpty;
@@ -59,7 +62,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
     super.initState();
     _allPeersLoader.init(setState);
     _idFocusNode.addListener(onFocusChanged);
-    if (_idController.text.isEmpty) {
+    if (isAndroid) {
+      carregaUltimaQueda();
+    } else if (_idController.text.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final lastRemoteId = await bind.mainGetLastRemoteId();
         if (lastRemoteId != _idController.id) {
@@ -81,14 +86,41 @@ class _ConnectionPageState extends State<ConnectionPage> {
             delegate: SliverChildListDelegate([
           if (!bind.isCustomClient() && !isIOS)
             Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
-          _buildRemoteIDTextField(),
+          if (isAndroid) _buildCentral(),
+          if (_mostraNumero) _buildRemoteIDTextField(),
         ])),
-        SliverFillRemaining(
-          hasScrollBody: true,
-          child: PeerTabPage(),
-        )
+        if (_mostraNumero)
+          SliverFillRemaining(
+            hasScrollBody: true,
+            child: PeerTabPage(),
+          )
       ],
     ).marginOnly(top: 2, left: 10, right: 10);
+  }
+
+  Widget _buildCentral() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Obx(() => ultimaQueda.value.isEmpty
+            ? const SizedBox()
+            : Text(
+                '${translate('Last access')}: '
+                '${ultimaQueda.value.split(': ').map(translate).join(': ')}',
+                textAlign: TextAlign.center,
+              ).marginOnly(bottom: 16)),
+        ElevatedButton.icon(
+          onPressed: abreACentral,
+          icon: const Icon(Icons.open_in_browser),
+          label: Text(translate('Open Central')),
+        ),
+        TextButton.icon(
+          onPressed: () => setState(() => _mostraNumero = !_mostraNumero),
+          icon: Icon(_mostraNumero ? Icons.expand_less : Icons.expand_more),
+          label: Text(translate('Control Remote Desktop')),
+        ).marginOnly(top: 12),
+      ],
+    ).marginSymmetric(vertical: 24, horizontal: 6);
   }
 
   /// Callback for the connect button.

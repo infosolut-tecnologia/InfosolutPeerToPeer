@@ -103,7 +103,11 @@ O mesmo programa no celular: o técnico abre o acesso pela Central, e quem está
   desinstalar. O `namespace` e as pastas Kotlin continuam `com.carriez.flutter_hbb`, para a base nova entrar sem conflito.
 - O link `infosolutpeertopeer://connection/new/<número>?password=...` (ou `file-transfer/<número>`) liga direto, com o
   aplicativo fechado, aberto em qualquer aba ou já em outro acesso (o celular tem um por vez: fecha o anterior). O link
-  não vai para o log e não vale de novo quando o aplicativo é reaberto pelos Recentes.
+  não vai para o log e não vale de novo quando o aplicativo é reaberto pelos Recentes. O link do computador que já está
+  aberto volta a ele; se aquele acesso cair, religa com a senha do link novo.
+- Do Android 15 em diante o sistema corta a rede de quem sai do aplicativo. Ao voltar, religa na hora, sem aviso de erro,
+  até 3 vezes; depois segue o aviso comum. Encerrado ou recusado não religa. Se a senha mudou, manda abrir de novo pela
+  Central. A tela inicial abre a Central e diz por que o último acesso acabou; o número fica recolhido.
 - Compartilhar a tela vem desligado, só liga no toque e pode ser parado na tela, na janela flutuante ou encerrando o
   aplicativo. Entra quem digita a senha de uso único que está na tela ou quem a pessoa aceita, como no TI Flux. A senha
   muda a cada acesso que entra, depois de 10 erros seguidos e ao tocar em atualizar; não há senha permanente. Quem caiu há

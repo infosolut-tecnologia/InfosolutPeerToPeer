@@ -56,6 +56,27 @@ final _constSessionId = Uuid().v4obj();
 // Empirical restart reconnect cadence: keep the last frame briefly and retry quickly.
 const _restartReconnectSilentDelaySecs = 5;
 
+// Infosolut, Android: por que o último acesso acabou sem a pessoa pedir. Fica guardado porque o Android pode encerrar o
+// aplicativo inteiro; por isso a opção já é gravada quando o acesso abre, e apagada quando a pessoa sai dele.
+const _kUltimaQueda = 'infosolut-ultima-queda';
+const _kFechadoComAcesso = 'The app was closed during the access.';
+final ultimaQueda = ''.obs;
+
+void carregaUltimaQueda() =>
+    ultimaQueda.value = bind.mainGetLocalOption(key: _kUltimaQueda);
+
+void _guardaQueda(String motivo) {
+  if (!isAndroid) return;
+  bind.mainSetLocalOption(key: _kUltimaQueda, value: motivo);
+  ultimaQueda.value = motivo == _kFechadoComAcesso ? '' : motivo;
+}
+
+void encerrouOAcesso() {
+  if (bind.mainGetLocalOption(key: _kUltimaQueda) == _kFechadoComAcesso) {
+    _guardaQueda('');
+  }
+}
+
 class CachedPeerData {
   Map<String, dynamic> updatePrivacyMode = {};
   Map<String, dynamic> peerInfo = {};
@@ -124,6 +145,14 @@ class FfiModel with ChangeNotifier {
   DateTime? _offlineReconnectStartTime;
   bool _androidDocumentPickerActive = false;
   bool _androidDocumentPickerInterruptedConnection = false;
+  // Infosolut, Android: o sistema corta a rede de quem sai do aplicativo. Ver _religaSemAviso.
+  bool _fora = false;
+  bool _caiuPorSair = false;
+  DateTime? _voltouEm;
+  var _tentativasNaVolta = 0;
+
+  /// O acesso está mesmo ligado: já mostrou o computador e não caiu depois disso.
+  bool ligado = false;
   bool _viewOnly = false;
   bool _showMyCursor = false;
   WeakReference<FFI> parent;
@@ -258,6 +287,7 @@ class FfiModel with ChangeNotifier {
     _timer = null;
     _androidDocumentPickerActive = false;
     _androidDocumentPickerInterruptedConnection = false;
+    esqueceQueda();
     resetRestartReconnectState();
     clearPermissions();
     waitForImageTimer?.cancel();
@@ -906,6 +936,19 @@ class FfiModel with ChangeNotifier {
       return;
     }
 
+    if (isAndroid) {
+      final reconectando = type == 'restarting-show';
+      if (title == 'Connection Error' || type == 'restarting' || reconectando) {
+        ligado = false;
+      }
+      if (title == 'Connection Error' || reconectando) {
+        if (_religaSemAviso(reconectando || evt['hasRetry'] == 'true')) return;
+      } else if (type == 're-input-password' || title == 'Login Error') {
+        esqueceQueda();
+        _guardaQueda(type == 're-input-password' ? title : text);
+      }
+    }
+
     // Disable relative mouse mode on any error-type message to ensure cursor is released.
     // This includes connection errors, session-ending messages, elevation errors, etc.
     // Safety: releasing pointer lock on errors prevents the user from being stuck.
@@ -974,8 +1017,60 @@ class FfiModel with ChangeNotifier {
       if (!hasRetry) {
         hasRetry = shouldAutoRetryOnOffline(type, title, text);
       }
-      showMsgBox(sessionId, type, title, text, link, hasRetry, dialogManager);
+      // Infosolut: quem derrubou foi o Android, e não o outro computador.
+      final motivo = _caiuPorSair && text == 'Reset by the peer'
+          ? 'Network error'
+          : text;
+      showMsgBox(sessionId, type, title, motivo, link, hasRetry, dialogManager);
     }
+  }
+
+  void saiuDoAplicativo() => _fora = true;
+
+  void voltouAoAplicativo() {
+    if (!isAndroid || !_fora) return;
+    _fora = false;
+    _voltouEm = DateTime.now();
+    _tentativasNaVolta = 0;
+    if (_caiuPorSair) _religa();
+  }
+
+  void _religa() {
+    _timer?.cancel();
+    // Meio segundo de folga: o erro chega antes de o programa dar a tentativa por encerrada, e ele ignora pedido nessa hora.
+    _timer = Timer(Duration(milliseconds: 500 + 1000 * _tentativasNaVolta++),
+        () => reconnect(parent.target!.dialogManager, sessionId, false));
+  }
+
+  /// Encerrado, recusado ou trocado por outro acesso: não religa.
+  void esqueceQueda() {
+    _fora = false;
+    _caiuPorSair = false;
+    _voltouEm = null;
+    ligado = false;
+    _timer?.cancel();
+  }
+
+  /// A queda apareceu com a pessoa fora do aplicativo ou logo que ela voltou (o programa leva até 15 s para notar): religa na hora, só com "Conectando...".
+  /// Passadas as tentativas, segue o aviso de sempre, que conta e tenta de novo.
+  bool _religaSemAviso(bool podeTentar) {
+    if (!podeTentar) {
+      esqueceQueda();
+      return false;
+    }
+    if (_pi.isSet.isFalse) return false;
+    final voltou = _voltouEm;
+    if (_fora ||
+        (voltou != null &&
+            DateTime.now().difference(voltou) < const Duration(seconds: 20))) {
+      _caiuPorSair = true;
+    }
+    if (!_caiuPorSair) return false;
+    _timer?.cancel();
+    if (_fora) return true;
+    if (_tentativasNaVolta >= 3) return false;
+    _religa();
+    return true;
   }
 
   void resetRestartReconnectState() {
@@ -1102,6 +1197,7 @@ class FfiModel with ChangeNotifier {
     } else {
       _reconnects = 1;
       _offlineReconnectStartTime = null;
+      if (title == 'Connection Error') _guardaQueda(text);
     }
   }
 
@@ -1460,6 +1556,11 @@ class FfiModel with ChangeNotifier {
       if (displays.isNotEmpty) {
         _reconnects = 1;
         _offlineReconnectStartTime = null;
+        ligado = true;
+        _caiuPorSair = false;
+        if (parent.target?.connType == ConnType.defaultConn) {
+          _guardaQueda(_kFechadoComAcesso);
+        }
         resetRestartReconnectState();
         waitForFirstImage.value = true;
         isRefreshing = false;
@@ -4048,6 +4149,9 @@ class FFI {
   var connType = ConnType.defaultConn;
   var closed = false;
 
+  /// Infosolut: a senha deste acesso veio no link, e não foi digitada.
+  var senhaVeioNoLink = false;
+
   /// dialogManager use late to ensure init after main page binding [globalKey]
   late final dialogManager = OverlayDialogManager();
 
@@ -4141,6 +4245,7 @@ class FFI {
     String loginMethod = '',
   }) {
     closed = false;
+    senhaVeioNoLink = password?.isNotEmpty == true;
     if (isMobile) mobileReset();
     assert(
         (!(isPortForward && isViewCamera)) &&

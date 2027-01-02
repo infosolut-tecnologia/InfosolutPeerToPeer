@@ -3039,6 +3039,10 @@ pub fn session_set_common(session_id: SessionID, key: String, value: String) {
             s.continue_insecure_connection(value == "Y");
             return;
         }
+        // Infosolut: o link da Central chegou de novo com o acesso ligado. Se ele cair, religa com a senha deste link.
+        if key == "infosolut-senha-nova" {
+            s.lc.write().unwrap().shared_password = Some(value);
+        }
     }
 }
 

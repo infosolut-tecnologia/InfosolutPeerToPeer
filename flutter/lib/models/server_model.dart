@@ -16,7 +16,6 @@ import '../desktop/pages/server_page.dart' as desktop;
 import '../desktop/widgets/tabbar_widget.dart';
 import '../mobile/pages/server_page.dart';
 import '../mobile/widgets/android_file_transfer_setup.dart';
-import '../utils/android_documents.dart';
 import 'model.dart';
 
 const kLoginDialogTag = "LOGIN";
@@ -424,7 +423,6 @@ class ServerModel with ChangeNotifier {
     } else {
       if (isAndroid) {
         try {
-          await AndroidDocuments.requireLogFolder();
           await showAndroidFileTransferSetup(gFFI);
         } catch (_) {
           debugPrint('Folder setup failed; continuing service startup');

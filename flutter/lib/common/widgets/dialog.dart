@@ -898,6 +898,8 @@ class _PasswordWidgetState extends State<PasswordWidget> {
 void wrongPasswordDialog(SessionID sessionId,
     OverlayDialogManager dialogManager, type, title, text) {
   dialogManager.dismissAll();
+  // Infosolut: no celular a senha vem no link da Central, e a pessoa não a conhece. Quem digitou o número digita a senha.
+  final peloLink = isAndroid && gFFI.senhaVeioNoLink;
   dialogManager.show((setState, close, context) {
     cancel() {
       close();
@@ -905,12 +907,18 @@ void wrongPasswordDialog(SessionID sessionId,
     }
 
     submit() {
+      if (peloLink) {
+        cancel();
+        abreACentral();
+        return;
+      }
       enterPasswordDialog(sessionId, dialogManager);
     }
 
     return CustomAlertDialog(
         title: null,
-        content: msgboxContent(type, title, text),
+        content: msgboxContent(
+            type, title, peloLink ? 'Open it again from Central.' : text),
         onSubmit: submit,
         onCancel: cancel,
         actions: [
@@ -920,7 +928,7 @@ void wrongPasswordDialog(SessionID sessionId,
             isOutline: true,
           ),
           dialogButton(
-            'Retry',
+            peloLink ? 'Open Central' : 'Retry',
             onPressed: submit,
           ),
         ]);

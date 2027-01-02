@@ -2402,6 +2402,11 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
   return false;
 }
 
+Future<void> abreACentral() async {
+  await launchUrl(Uri.parse(await bind.mainGetApiServer()),
+      mode: LaunchMode.externalApplication);
+}
+
 /// No celular só cabe um acesso por vez: o link novo fecha o que está aberto e liga em seguida.
 Future<void> _closeMobileSession() async {
   closeConnection();
@@ -2511,6 +2516,23 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
 
   if (isMobile && id != null) {
     if (gFFI.id.isNotEmpty) {
+      if (isAndroid &&
+          command == '--connect' &&
+          id == gFFI.id &&
+          gFFI.connType == ConnType.defaultConn &&
+          gFFI.ffiModel.ligado) {
+        // O mesmo computador, já aberto: fica nele. Se cair, religa com a senha deste link.
+        final senha = queryParameters["password"];
+        if (senha != null) {
+          gFFI.senhaVeioNoLink = true;
+          bind.sessionSetCommon(
+              sessionId: gFFI.sessionId,
+              key: 'infosolut-senha-nova',
+              value: senha);
+        }
+        return null;
+      }
+      gFFI.ffiModel.esqueceQueda();
       _closeMobileSession().then((_) => urlLinkToCmdArgs(uri));
       return null;
     }

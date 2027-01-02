@@ -854,5 +854,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Not supported", "Não disponível neste computador"),
         ("Key overuse", "Limite de uso da chave do servidor atingido"),
         ("Updated successfully!", "Atualizado."),
+        ("Open Central", "Abrir a Central"),
+        ("Open it again from Central.", "Abra de novo pela Central."),
+        ("Last access", "Último acesso"),
+        ("The app was closed during the access.", "O aplicativo foi fechado com o acesso aberto."),
     ].iter().cloned().collect();
 }
