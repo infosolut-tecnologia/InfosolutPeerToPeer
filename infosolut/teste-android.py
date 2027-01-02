@@ -209,10 +209,16 @@ def iniciar(pasta=False):
             caminho.append("[pede a pasta de registros] Voltar")
             sh("input keyevent 4")
             time.sleep(3)
+            if PACOTE not in sh("dumpsys activity activities | grep -m1 topResumedActivity"):
+                caminho.append("[VOLTAR SAIU DO APLICATIVO]")
+                pasta = True
+                sh(f"am start -n {PACOTE}/com.carriez.flutter_hbb.MainActivity")
+                time.sleep(3)
             continue
         alvo = None
-        for p in (r"^Escolher pasta$", r"(?i)^(usar esta pasta|use this folder)$", r"^(Eu concordo|I Agree)$", r"(?i)^(permitir|allow)$", r"^(Tela inteira|Compartilhar a tela inteira|Share entire screen|Entire screen)$",
-                  r"^(Iniciar agora|Start now|Iniciar|Start|Compartilhar tela|Share screen|Próxima|Next)$", r"^OK$", r"^Iniciar Serviço$"):
+        for p in (r"^Escolher pasta$", r"(?i)^(usar esta pasta|use this folder)$", r"^(Eu concordo|I Agree)$", r"(?i)^(permitir|allow)$",
+                  r"^(Iniciar agora|Start now|Iniciar|Início|Start|Compartilhar tela|Share screen|Próxima|Next)$",
+                  r"^(Tela inteira|Compartilhar a tela inteira|Share entire screen|Entire screen)$", r"^OK$", r"^Iniciar Serviço$"):
             alvo = next((x for x in nos if re.search(p, x[0])), None)
             if alvo:
                 break
