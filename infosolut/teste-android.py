@@ -1115,8 +1115,8 @@ def fisico_em_outro_programa():
     time.sleep(3)
     foto(f"{n:02d}-busca")
     visto = [x[0] for x in tela()][:3]
-    v = liga()
-    return v[0], f"na busca das Configurações, esperado 'ab ed': {visto}"
+    liga()  # o resultado não serve aqui: a janela de texto cobre a cor que liga() procura
+    return "ab ed" in visto, f"na busca das Configurações, esperado 'ab ed': {visto}"
 
 
 def teclado_fisico():
@@ -1160,7 +1160,7 @@ SESSAO = [
     ("Outro número com a sessão viva", outro_numero_com_sessao_viva), ("Volta ao primeiro", liga), ("Senha trocada, link novo", senha_trocada),
     ("Senha vencida busca outra na Central", senha_antiga), ("Recusada duas vezes", recusada_duas_vezes), ("Link certo depois da senha errada", liga), ("Computador caiu e voltou com outra senha", computador_caiu),
     *QUEDAS,
-    ("Encerrado pelo Android e reaberto", encerrado_pelo_android), ("Link depois de encerrado", liga), ("Voltar com a pergunta aberta", voltar_na_pergunta), ("Link antes de sair", liga), ("Sair da sessão", sair_da_sessao),
+    ("Link antes de o Android encerrar", liga), ("Encerrado pelo Android e reaberto", encerrado_pelo_android), ("Link depois de encerrado", liga), ("Voltar com a pergunta aberta", voltar_na_pergunta), ("Link antes de sair", liga), ("Sair da sessão", sair_da_sessao),
     ("Toque no recente", toque_no_recente), ("Menu do recente", menu_do_recente),
 ]
 
