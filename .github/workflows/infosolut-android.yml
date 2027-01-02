@@ -21,7 +21,7 @@ env:
   FLUTTER_VERSION: "3.24.5"
   NDK_VERSION: "r28c"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VERSION: "1.5.523" # igual a VERSAO em src/infosolut.rs; regra em INFOSOLUT.md
+  VERSION: "1.5.524" # igual a VERSAO em src/infosolut.rs; regra em INFOSOLUT.md
   PACOTE: br.com.infosolut.peertopeer
   VCPKG_BINARY_SOURCES: "clear"
 
@@ -124,7 +124,7 @@ jobs:
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
 
-      # O que se digita no teclado da tela tem de chegar igual ao computador (infosolut_teclado.dart, com um campo de verdade): com erro, não sai APK.
+      # O que se digita no teclado da tela tem de chegar igual ao computador (infosolut_teclado.dart; o resto é do teclado de teste, no roteiro dos celulares virtuais): com erro, não sai APK.
       - name: Testar o teclado
         if: matrix.nome == 'arm64'
         working-directory: flutter

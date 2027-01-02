@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import android.view.KeyEvent
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
@@ -76,6 +77,9 @@ class MainActivity : FlutterActivity() {
     private var pendingPicker: PendingPicker? = null
     private val documentPicker by lazy { DocumentPicker(this) }
 
+    // Infosolut: teclado da tela no acesso remoto. Canal só dele: o mChannel escreve no registro tudo o que recebe.
+    private var tecladoRemoto: TecladoRemoto? = null
+
     private var isAudioStart = false
     private val audioRecordHandle = AudioRecordHandle(this, { false }, { isAudioStart })
 
@@ -91,6 +95,18 @@ class MainActivity : FlutterActivity() {
             channelTag
         )
         initFlutterChannel(flutterMethodChannel!!)
+        val canalDoTeclado = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "infosolut/teclado")
+        canalDoTeclado.setMethodCallHandler { _, result ->
+            val teclado = tecladoRemoto
+                ?: TecladoRemoto(this, findViewById(FlutterActivity.FLUTTER_VIEW_ID)) { antes, depois ->
+                    canalDoTeclado.invokeMethod("mudou", listOf(antes, depois))
+                }.also {
+                    tecladoRemoto = it
+                    addContentView(it, ViewGroup.LayoutParams(1, 1))
+                }
+            teclado.abre()
+            result.success(true)
+        }
         thread {
             try {
                 setCodecInfo()
@@ -388,6 +404,8 @@ class MainActivity : FlutterActivity() {
                     if (call.arguments as Boolean) {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
                     } else {
+                        // Antes da troca abaixo: depois dela o Android recusa o pedido de esconder o teclado.
+                        tecladoRemoto?.fecha()
                         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
                     }
                     result.success(true)

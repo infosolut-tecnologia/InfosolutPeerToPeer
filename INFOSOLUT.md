@@ -111,9 +111,10 @@ O mesmo programa no celular, só para o técnico acessar computadores pela Centr
   `<Central>/app/acesso-remoto?p2p=<número>`: a Central confere a permissão e chama o aplicativo com a senha. Senha
   recusada ou vencida: abre esse endereço sozinho uma vez; recusada de novo, mostra o aviso com o botão Abrir a Central.
   O nome e a senha do Windows (terminal de administrador) continuam sendo pedidos.
-- Teclado da tela (desde a 1.5.523): o computador recebe a diferença entre o campo escondido de antes e o de agora, em
-  ordem, e não a última letra do campo. Regras em `flutter/lib/models/infosolut_teclado.dart`; o teste delas roda na
-  geração. Não desligar sugestão nem correção: abre o teclado de senha da Samsung. Na queda do acesso o teclado fecha.
+- Teclado da tela (desde a 1.5.524): não há campo de texto. `TecladoRemoto.kt` recebe o teclado direto do Android, só
+  mostra a ele a palavra em montagem e ignora cursor e setas, para o deslizar na barra de espaço não bagunçar o que vai
+  ao computador. O teclado de teste de `infosolut/teclado-de-teste` confere isso. Não desligar sugestão nem correção:
+  abre o teclado de senha da Samsung. Na queda do acesso o teclado fecha.
 - A tela inicial abre a Central e diz por que o último acesso acabou; o número e os recentes ficam recolhidos.
 - O celular **só acessa**: desde a 1.5.521 ninguém entra nele. `conn-type = outgoing` em `src/infosolut.rs` (o modo só de
   saída do RustDesk, ligado só no Android) tira a tela de compartilhar e impede o registro no servidor e a espera por

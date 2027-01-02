@@ -115,8 +115,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final TextEditingController _textController =
       TextEditingController(text: initText);
 
-  // Infosolut: no Android, o campo e a conta do que mandar ficam em infosolut_teclado.dart.
-  late final _teclado = TecladoDaTela(_mandaDoTeclado);
+  // Infosolut: no Android quem recebe o teclado da tela é TecladoRemoto.kt, sem campo de texto.
+  static const _canalDoTeclado = MethodChannel('infosolut/teclado');
   Future<void> _filaDoTeclado = Future.value();
   int _naFila = 0;
 
@@ -177,6 +177,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
 
     inputModel.keyboardInputAllowed = true;
+    if (isAndroid) _canalDoTeclado.setMethodCallHandler(_ouveOTeclado);
 
     // Infosolut: sem isto, no Android 16 o teclado ficava na tela depois da volta, sem campo atrás: nenhuma letra
     // chegava e o Voltar não fechava.
@@ -204,6 +205,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     _quedaFechaTeclado?.dispose();
+    if (isAndroid) _canalDoTeclado.setMethodCallHandler(null);
     gFFI.ffiModel.esqueceQueda();
     encerrouOAcesso();
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
@@ -335,7 +337,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
-        _mobileFocusNode.requestFocus();
+        if (!isAndroid) _mobileFocusNode.requestFocus();
       });
     }
     // update for Scaffold
@@ -437,7 +439,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
   }
 
-  void _mandaDoTeclado(int apaga, String escreve) {
+  Future<void> _ouveOTeclado(MethodCall call) async {
+    if (!inputModel.keyboardInputAllowed) return;
+    final (:apaga, :escreve) =
+        diferencaDoTeclado(call.arguments[0], call.arguments[1]);
     for (var i = 0; i < apaga; i++) {
       _enviaNaOrdem(() => inputModel.inputKey('VK_BACK'));
     }
@@ -462,13 +467,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   KeyEventResult? _antesDaTecla(KeyEvent e) {
     // O Voltar é do celular: depois de abrir o teclado uma vez, ele ia para o
     // computador e não perguntava mais se quer fechar.
-    if (e.logicalKey == LogicalKeyboardKey.goBack ||
-        (_mobileFocusNode.hasFocus && teclaFicaComOCampo(e))) {
+    if (e.logicalKey == LogicalKeyboardKey.goBack) {
       return KeyEventResult.ignored;
     }
     if (_naFila == 0) return null;
-    // Teclado físico com o da tela aberto: a letra vem pelo campo e o apagar vem
-    // direto; sem entrar na fila, o apagar passava na frente da letra.
+    // Teclado físico com o da tela aberto: a letra vem pelo teclado e a seta vem
+    // direto; sem entrar na fila, a seta passava na frente da letra.
     _enviaNaOrdem(() async {
       inputModel.handleKeyEvent(e);
     });
@@ -476,8 +480,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _perguntaSeFecha() {
-    // Com o campo ainda na tela, ele e a janela da pergunta tomavam o foco um do
-    // outro sem parar (Android 16 com teclado físico).
+    // O teclado sai da frente da pergunta.
     if (isAndroid && _showEdit) setState(_fechaTeclado);
     clientClose(sessionId, gFFI);
   }
@@ -489,8 +492,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
     if (isIOS) {
       _handleIOSSoftKeyboardInput(newValue);
-    } else if (isAndroid) {
-      _teclado.mudou(newValue);
     } else {
       _handleNonIOSSoftKeyboardInput(newValue);
     }
@@ -536,13 +537,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // destroy first, so that our _value trick can work
     _value = initText;
     _textController.text = _value;
-    if (isAndroid) _teclado.comeca();
     setState(() => _showEdit = false);
     _timer?.cancel();
     _timer = Timer(kMobileDelaySoftKeyboard, () {
       // show now, and sleep a while to requestFocus to
       // make sure edit ready, so that keyboard won't show/hide/show/hide happen
       setState(() => _showEdit = true);
+      if (isAndroid) {
+        _physicalFocusNode.requestFocus();
+        _canalDoTeclado.invokeMethod('abre');
+        return;
+      }
       _timer?.cancel();
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
@@ -554,13 +559,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   void _fechaTeclado() {
     _showEdit = false;
-    // Antes do enable_soft_keyboard: depois dele o Android recusa o pedido, e o
-    // teclado podia ficar na tela sem campo atrás.
-    if (isAndroid) SystemChannels.textInput.invokeMethod('TextInput.hide');
     gFFI.invokeMethod("enable_soft_keyboard", false);
     _mobileFocusNode.unfocus();
     _physicalFocusNode.requestFocus();
   }
+
+  // No Android não basta tirar o campo: quem recebe o teclado está fora do Flutter.
+  void _escondeTeclado() => setState(
+      isAndroid && _showEdit ? _fechaTeclado : () => _showEdit = false);
 
   Widget _bottomWidget() => _showGestureHelp
       ? getGestureHelp()
@@ -706,7 +712,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                         color: Colors.white,
                         icon: Icon(Icons.tv),
                         onPressed: () {
-                          setState(() => _showEdit = false);
+                          _escondeTeclado();
                           showOptions(context, widget.id, gFFI.dialogManager);
                         },
                       )
@@ -767,7 +773,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       color: Colors.white,
                       icon: Icon(Icons.more_vert),
                       onPressed: () {
-                        setState(() => _showEdit = false);
+                        _escondeTeclado();
                         showActions(widget.id);
                       },
                     ),
@@ -826,7 +832,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             SizedBox(
               width: 0,
               height: 0,
-              child: !_showEdit
+              child: !_showEdit || isAndroid
                   ? Container()
                   : TextFormField(
                       textInputAction: TextInputAction.newline,
@@ -839,10 +845,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       autofocus: true,
                       focusNode: _mobileFocusNode,
                       maxLines: null,
-                      controller:
-                          isAndroid ? _teclado.campo : _textController,
-                      // O que se digita aqui pode ser a senha do Windows: o teclado não aprende.
-                      enableIMEPersonalizedLearning: !isAndroid,
+                      controller: _textController,
                       // trick way to make backspace work always
                       keyboardType: TextInputType.multiline,
                       // `onChanged` may be called depending on the input method if this widget is wrapped in
@@ -965,7 +968,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   onPressedTextChat(String id, {bool requestSoftKeyboard = true}) {
     if (gFFI.chatModel.chatWindowOverlayEntry == null) {
-      setState(() => _showEdit = false);
+      _escondeTeclado();
     }
     gFFI.chatModel.changeCurrentKey(MessageKey(id, ChatModel.clientModeID));
     gFFI.chatModel.toggleChatOverlay(requestSoftKeyboard: requestSoftKeyboard);
