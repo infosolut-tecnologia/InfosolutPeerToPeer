@@ -118,6 +118,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // Infosolut: no Android, o campo e a conta do que mandar ficam em infosolut_teclado.dart.
   late final _teclado = TecladoDaTela(_mandaDoTeclado);
   Future<void> _filaDoTeclado = Future.value();
+  int _naFila = 0;
 
   _RemotePageState(String id) {
     initSharedStates(id);
@@ -451,7 +452,34 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   /// O outro lado atende cada envio numa linha de trabalho: sem esperar o
   /// anterior, duas teclas seguidas podiam trocar de ordem.
   void _enviaNaOrdem(Future<void> Function() envio) {
-    _filaDoTeclado = _filaDoTeclado.then((_) => envio()).catchError((_) {});
+    _naFila++;
+    _filaDoTeclado = _filaDoTeclado
+        .then((_) => envio())
+        .catchError((_) {})
+        .whenComplete(() => _naFila--);
+  }
+
+  KeyEventResult? _antesDaTecla(KeyEvent e) {
+    // O Voltar é do celular: depois de abrir o teclado uma vez, ele ia para o
+    // computador e não perguntava mais se quer fechar.
+    if (e.logicalKey == LogicalKeyboardKey.goBack ||
+        (_mobileFocusNode.hasFocus && teclaFicaComOCampo(e))) {
+      return KeyEventResult.ignored;
+    }
+    if (_naFila == 0) return null;
+    // Teclado físico com o da tela aberto: a letra vem pelo campo e o apagar vem
+    // direto; sem entrar na fila, o apagar passava na frente da letra.
+    _enviaNaOrdem(() async {
+      inputModel.handleKeyEvent(e);
+    });
+    return KeyEventResult.handled;
+  }
+
+  void _perguntaSeFecha() {
+    // Com o campo ainda na tela, ele e a janela da pergunta tomavam o foco um do
+    // outro sem parar (Android 16 com teclado físico).
+    if (isAndroid && _showEdit) setState(_fechaTeclado);
+    clientClose(sessionId, gFFI);
   }
 
   // handle mobile virtual keyboard
@@ -545,7 +573,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     return WillPopScope(
       onWillPop: () async {
-        clientClose(sessionId, gFFI);
+        _perguntaSeFecha();
         return false;
       },
       child: Scaffold(
@@ -644,12 +672,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ? RawKeyFocusScope(
               focusNode: _physicalFocusNode,
               inputModel: inputModel,
-              // O Voltar é do celular: depois de abrir o teclado uma vez, ele ia
-              // para o computador e não perguntava mais se quer fechar.
-              ignoraTecla: (e) =>
-                  isAndroid &&
-                  (e.logicalKey == LogicalKeyboardKey.goBack ||
-                      (_mobileFocusNode.hasFocus && teclaFicaComOCampo(e))),
+              antesDaTecla: isAndroid ? _antesDaTecla : null,
               child: child)
           : child,
     );
@@ -670,7 +693,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       color: Colors.white,
                       icon: Icon(Icons.clear),
                       onPressed: () {
-                        clientClose(sessionId, gFFI);
+                        _perguntaSeFecha();
                       },
                     ),
                     if (bind.mainGetBuildinOption(
