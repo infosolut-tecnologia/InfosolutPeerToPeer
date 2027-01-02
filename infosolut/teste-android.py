@@ -1171,8 +1171,14 @@ TECLADO_DE_TESTE = "br.com.infosolut.tecladodeteste/.Teclado"
 def deslizes():
     """Teclados que o Android virtual não tem, como o da Samsung: as chamadas que eles podem fazer ao deslizar no espaço."""
     instalou = "Success" in adb("install", "-r", "teclado-de-teste.apk", t=240)
-    sh(f"ime enable {TECLADO_DE_TESTE}; ime set {TECLADO_DE_TESTE}")
-    time.sleep(3)
+    # Logo depois de instalar, o Android pode ainda não conhecer o teclado.
+    for _ in range(20):
+        sh(f"ime enable {TECLADO_DE_TESTE}; ime set {TECLADO_DE_TESTE}")
+        time.sleep(2)
+        if TECLADO_DE_TESTE in sh("settings get secure default_input_method"):
+            break
+    else:
+        return False, "o Android não aceitou o teclado de teste"
     notas, certos = [], 0
     for nome, (passos, certo) in DESLIZES.items():
         aberto = abre_teclado()
