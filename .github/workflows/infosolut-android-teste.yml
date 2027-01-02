@@ -19,6 +19,10 @@ on:
         description: "Só o teclado, com um computador do outro lado"
         type: boolean
         default: false
+      repete:
+        description: "Só o apagar do teclado, muitas vezes"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,7 +35,7 @@ env:
 jobs:
   celular:
     name: Android ${{ matrix.android }}
-    if: ${{ !inputs.sessao && !inputs.teclado && !contains(github.event.head_commit.message, '[sessao]') && !contains(github.event.head_commit.message, '[teclado]') }}
+    if: ${{ !inputs.sessao && !inputs.teclado && !inputs.repete && !contains(github.event.head_commit.message, '[repete]') && !contains(github.event.head_commit.message, '[sessao]') && !contains(github.event.head_commit.message, '[teclado]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -134,7 +138,7 @@ jobs:
           cores: 3
           ram-size: 4096M
           disable-animations: true
-          script: python3 infosolut/teste-android.py apk/*.apk saida ${{ (inputs.teclado || contains(github.event.head_commit.message, '[teclado]')) && 'teclado' || 'sessao teclado' }}
+          script: python3 infosolut/teste-android.py apk/*.apk saida ${{ (inputs.repete || contains(github.event.head_commit.message, '[repete]')) && 'repete' || (inputs.teclado || contains(github.event.head_commit.message, '[teclado]')) && 'teclado' || 'sessao teclado' }}
 
       - name: Guardar fotos e registros
         if: always()

@@ -1001,7 +1001,20 @@ def apaga_e_segue():
         toca_tecla(APAGAR)
     digita("o a")
     ok, veio = espera_chegar("bolo a")
-    return ok, f"esperado 'bolo a', chegou {veio!r}"
+    return ok, f"esperado 'bolo a', chegou {veio!r}" + ("" if ok else f"; no celular: {texto()[:60]!r}")
+
+
+def acento_apagado():
+    """Letra com acento, um apagar e outra letra: de vez em quando o apagar some no Android 16."""
+    abre_teclado()
+    digita("bol")
+    x, y = tecla("a")
+    segura((x, y), 1000)
+    _, antes = espera_chegar("")
+    toca_tecla(APAGAR)
+    digita("x")
+    ok, veio = espera_chegar("bolx")
+    return ok and len(antes) == 4, f"antes de apagar {antes!r}, esperado 'bolx', chegou {veio!r}" + ("" if ok else f"; no celular: {texto()[:60]!r}")
 
 
 def cursor_na_barra():
@@ -1143,6 +1156,7 @@ TECLADO = [
     ("Cursor pela barra de espaço", cursor_na_barra), ("Emoji", emoji), ("Espaço e Enter", confere("a b\nc")), ("Números e símbolos", simbolos),
     ("Digitação rápida", rapida), ("Teclado físico em outro programa", fisico_em_outro_programa), ("Teclado físico", vezes(4, teclado_fisico)),
 ]
+REPETE = [("Apagar depois do acento", vezes(30, acento_apagado)), ("Apaga e segue", vezes(30, apaga_e_segue))]
 BASICO = [
     ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
     ("Não mostra a tela de compartilhar", sem_compartilhar), ("Não recebe conexão", nao_recebe), ("Voltar ao início", volta_ao_inicio),
@@ -1175,7 +1189,7 @@ def principal():
     dados = {k: sh("getprop " + k) for k in ("ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abilist", "persist.sys.locale")}
     print(dados, flush=True)
     modos = sys.argv[3:]
-    for titulo, f in (SESSAO if "sessao" in modos else SESSAO[:3] + QUEDAS if "teclado" in modos else BASICO) + (TECLADO if "teclado" in modos else []):
+    for titulo, f in SESSAO[:3] + TECLADO[:1] + REPETE if "repete" in modos else (SESSAO if "sessao" in modos else SESSAO[:3] + QUEDAS if "teclado" in modos else BASICO) + (TECLADO if "teclado" in modos else []):
         passo(titulo, f)
     # Sem isto os programas do computador de teste seguram o roteiro até o limite de tempo.
     subprocess.run("sudo pkill -9 -f '[i]nfosolutpeertopeer.*--'; pkill -9 Xvfb", shell=True)
