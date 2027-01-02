@@ -352,8 +352,8 @@ LINUX = "infosolutpeertopeer"
 pc = {"id": "", "senha": ""}
 
 
-def pc_liga(espera=15):
-    subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def pc_liga(espera=15, *ambiente):
+    subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", *ambiente, LINUX, "--server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(espera)
 
 
@@ -418,6 +418,8 @@ def prepara_pc():
     subprocess.Popen(["Xvfb", ":99", "-screen", "0", "1280x720x24", "-noreset"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(2)
     subprocess.run(["xsetroot", "-solid", "#C000C0"], env={**os.environ, "DISPLAY": ":99"})
+    # Letra que o teclado do Linux não tem é trocada às pressas a cada toque e às vezes se perde ali, não no celular.
+    subprocess.run(["xmodmap", "-e", "keycode 248 = ecircumflex"], env={**os.environ, "DISPLAY": ":99"})
     pc_liga()
     r = pc_senha()
     i = subprocess.run(["sudo", LINUX, "--get-id"], capture_output=True, text=True, timeout=60).stdout
@@ -660,30 +662,53 @@ def queda(*fora, teclado=False):
     return f
 
 
+# Faz o papel da janela de acesso do computador: quem está lá toca em Desconectar quando o arquivo aparece.
+JANELA_DO_ACESSO = """
+import os, socket, sys, threading, time
+def atende(c):
+    threading.Thread(target=lambda: [None for _ in iter(lambda: c.recv(65536), b"")], daemon=True).start()
+    while not os.path.exists("desconecta"):
+        time.sleep(0.2)
+    m = b'{"t":"Close"}'
+    c.sendall(bytes([len(m) << 2]) + m)
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1]); s.listen()
+while True:
+    threading.Thread(target=atende, args=(s.accept()[0],), daemon=True).start()
+"""
+
+
 def encerrado_de_proposito():
-    """O outro lado encerra com motivo (aqui, por falta de uso): mostra o motivo e não volta."""
-    def opcoes(comando):
-        pc_desliga()
-        # O programa só cria o arquivo das opções quando grava a primeira: ele fica ao lado do principal.
-        r = subprocess.run("sudo sh -c 'p=$(find /root/.config -name InfosolutPeerToPeer.toml | head -1); f=${p%.toml}2.toml; touch \"$f\"; " + comando + " \"$f\"; grep -c auto-disconnect \"$f\"'", shell=True, capture_output=True, text=True)
-        pc_liga()
-        return r.stdout.strip() + r.stderr.strip()[-200:]
-    pos = opcoes("grep -q \"^.options.\" \"$f\" || echo \"[options]\" >> \"$f\"; sed -i \"/^.options.$/a allow-auto-disconnect = \\\"Y\\\"\\nauto-disconnect-timeout = \\\"1\\\"\"")
+    """Quem está no computador toca em Desconectar: o celular mostra o motivo e não volta."""
+    pc_desliga()
+    # Sem ninguém na tela, este computador parece estar na tela de entrada e nunca procura a janela de acesso.
+    os.makedirs("sem-getent", exist_ok=True)
+    with open("sem-getent/getent", "w") as f:
+        f.write("#!/bin/sh\n")
+    os.chmod("sem-getent/getent", 0o755)
+    pc_liga(15, f"PATH={os.getcwd()}/sem-getent:/usr/sbin:/usr/bin:/sbin:/bin")
+    canal = subprocess.run("sudo find /tmp /run -type s -name ipc -path '*nfosolut*' 2>/dev/null | head -1", shell=True, capture_output=True, text=True).stdout.strip()
+    with open("janela-do-acesso.py", "w") as f:
+        f.write(JANELA_DO_ACESSO)
+    subprocess.Popen(["sudo", "python3", "janela-do-acesso.py", canal + "_cm"])
+    time.sleep(1)
     try:
         v = liga()
+        time.sleep(5)
         antes = pc_saidas()
-        viu = acha("inativ|inactiv|encerrad|[Ff]echad", 100)
+        open("desconecta", "w").close()
+        viu = acha("manual|encerrad|[Ff]echad", 20)
+        time.sleep(1)
         saiu = pc_saidas()
         foto(f"{n:02d}-encerrado")
-        _, visto = caminho(40, chega=False)
+        _, visto = caminho(60, chega=False)
         depois = pc_saidas()
-        registro = subprocess.run("sudo sh -c 'ls -t $(find /root/.local/share/logs -name \"*.log\") | head -1 | xargs tail -n 25'; pgrep -fc -- '[i]nfosolutpeertopeer.*--cm'", shell=True, capture_output=True, text=True).stdout
-        if not viu:
-            print(limpa(re.sub(r"\d{6,}", "#", registro)), flush=True)
     finally:
-        opcoes("sed -i /auto-disconnect/d")
+        subprocess.run(f"sudo pkill -f '[j]anela-do-acesso.py'; sudo rm -f '{canal}_cm'", shell=True)
+        pc_desliga()
+        pc_liga()
     return v[0] and bool(viu) and saiu == antes + 1 and depois == saiu and not re.search("Reconectar|Conectando", visto), (
-        f"opções gravadas: {pos}; antes: {v[0]}; aviso: {viu and viu[0]}; conexões encerradas: {antes} > {saiu} > {depois}; nos 40 s seguintes: {visto}")
+        f"canal: {bool(canal)}; antes: {v[0]}; aviso: {viu and viu[0]}; conexões encerradas: {antes} > {saiu} > {depois}; nos 60 s seguintes: {visto}")
 
 
 def encerrado_pelo_android():
@@ -1019,34 +1044,17 @@ def simbolos():
     return ok, f"esperado 'a1125', chegou {veio!r}"
 
 
-def dedos(t, baixo=0.03, alto=0.04):
-    """Toques direto na tela de vidro: o comando input é lento demais para imitar quem digita rápido."""
-    p = sh("getevent -pl")
-    aparelho = re.search(r'(/dev/input/event\d+)\s+name:\s+"virtio_input_multi_touch_1"(.*?)(?=add device|$)', p, re.S)
-    assert aparelho, p[:600]
-    mx, my = (int(re.search(rf"{e}.*?max (\d+)", aparelho[2])[1]) for e in ("ABS_MT_POSITION_X", "ABS_MT_POSITION_Y"))
-    w, h = map(int, re.search(r"(\d+)x(\d+)", sh("wm size")).groups())
-
-    def quadro(*evs):
-        return b"".join(struct.pack("<qqHHi", 0, 0, *e) for e in (*evs, (0, 0, 0)))
-    os.makedirs("dedos", exist_ok=True)
-    linhas = ["cd /data/local/tmp/dedos"]
-    for i, c in enumerate(t):
+def dedos(t, baixo=35, pausa=70):
+    """Toques no ritmo de quem digita rápido, num programa só do Android: o comando input demora demais entre um e outro."""
+    linhas = ["type= raw events", f"count= {2 * len(t)}", "speed= 1.0", "start data >>"]
+    for c in t:
         x, y = tecla(ESPACO if c == " " else re.escape(c))
-        with open(f"dedos/{i}d", "wb") as f:
-            f.write(quadro((3, 0x2F, 0), (3, 0x39, i + 1), (3, 0x35, x * mx // w), (3, 0x36, y * my // h), (3, 0x3A, 50)))
-        with open(f"dedos/{i}u", "wb") as f:
-            f.write(quadro((3, 0x2F, 0), (3, 0x39, -1)))
-        linhas.append(f"cat {i}d > {aparelho[1]}; sleep {baixo}; cat {i}u > {aparelho[1]}; sleep {alto}")
-    with open("dedos/vai.sh", "w", newline="\n") as f:
-        f.write("\n".join(linhas))
-    adb("root")
-    time.sleep(2)
-    adb("wait-for-device")
-    sh("mkdir -p /data/local/tmp/dedos")
-    adb("push", "dedos/.", "/data/local/tmp/dedos/")
+        linhas += [f"Tap({x},{y},{baixo})", f"UserWait({pausa})"]
+    with open("dedos.txt", "w", newline="\n") as f:
+        f.write("\n".join(linhas) + "\n")
+    adb("push", "dedos.txt", "/data/local/tmp/dedos.txt")
     ini = time.time()
-    sh("sh /data/local/tmp/dedos/vai.sh")
+    sh("monkey -f /data/local/tmp/dedos.txt 1")
     return round(len(t) / (time.time() - ini), 1)
 
 
