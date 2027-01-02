@@ -204,7 +204,7 @@ def volta_da_central(numero, t=30):
 
 def digita_o_numero():
     """A seta ao lado do número; se ela não responder, a tecla Ir do teclado, que faz o mesmo."""
-    volta_ao_inicio()
+    abre()
     central["pedidos"].clear()
     toca(r"^Controle um Computador Remoto$")
     tela()
