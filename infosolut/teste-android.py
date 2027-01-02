@@ -641,9 +641,21 @@ def queda(*fora, teclado=False):
             notas.append(f"fora por {s} s, voltou: {ok}; {visto}")
             todos = todos and ok
             time.sleep(4)
-        if teclado_na_tela():
+        if teclado:
+            # Na volta o teclado está fechado e abre de novo ligado ao campo.
+            fechou = not teclado_na_tela()
+            sh("input tap 315 2337")
+            time.sleep(4)
+            campo = sh("dumpsys input_method | grep -m1 -o 'inputType=0x[0-9a-f]*'")
+            foto(f"{n:02d}-teclado-de-novo")
             sh("input keyevent 4")
-            time.sleep(2)
+            time.sleep(3)
+            sumiu = not teclado_na_tela()
+            sh("input keyevent 4")
+            perguntou = bool(acha("Tem certeza", 8))
+            sh("input keyevent 4")
+            todos = todos and fechou and campo not in ("", "inputType=0x0") and sumiu and perguntou
+            notas.append(f"teclado fechou na queda: {fechou}; reaberto com {campo}; o Voltar fecha: {sumiu}; outro Voltar pergunta: {perguntou}")
         return todos, "; ".join(notas)
     return f
 
@@ -652,7 +664,8 @@ def encerrado_de_proposito():
     """O outro lado encerra com motivo (aqui, por falta de uso): mostra o motivo e não volta."""
     def opcoes(comando):
         pc_desliga()
-        r = subprocess.run("sudo sh -c 'f=$(find /root/.config -iname \"infosolut*2.toml\" | head -1); " + comando + " \"$f\"; grep -c auto-disconnect \"$f\"'", shell=True, capture_output=True, text=True)
+        # O programa só cria o arquivo das opções quando grava a primeira: ele fica ao lado do principal.
+        r = subprocess.run("sudo sh -c 'p=$(find /root/.config -name InfosolutPeerToPeer.toml | head -1); f=${p%.toml}2.toml; touch \"$f\"; " + comando + " \"$f\"; grep -c auto-disconnect \"$f\"'", shell=True, capture_output=True, text=True)
         pc_liga()
         return r.stdout.strip() + r.stderr.strip()[-200:]
     pos = opcoes("grep -q \"^.options.\" \"$f\" || echo \"[options]\" >> \"$f\"; sed -i \"/^.options.$/a allow-auto-disconnect = \\\"Y\\\"\\nauto-disconnect-timeout = \\\"1\\\"\"")
@@ -725,10 +738,11 @@ def voltar_na_pergunta():
     sh("input keyevent 4")
     time.sleep(3)
     foto(f"{n:02d}-pergunta")
+    perguntou = "Tem certeza" in texto()
     sh("input keyevent 4")
     time.sleep(3)
     frente = sh("dumpsys activity activities | grep -m1 topResumedActivity")
-    return PACOTE in frente, " / ".join(x[0] for x in tela())[:200]
+    return perguntou and PACOTE in frente, f"perguntou: {perguntou}; " + " / ".join(x[0] for x in tela())[:200]
 
 
 # ---- Teclado: o que se digita no Gboard em português tem de chegar igual a uma janela de texto do computador.
@@ -995,9 +1009,9 @@ def dedos(t, baixo=0.03, alto=0.04):
     for i, c in enumerate(t):
         x, y = tecla(ESPACO if c == " " else re.escape(c))
         with open(f"dedos/{i}d", "wb") as f:
-            f.write(quadro((3, 0x2F, 0), (3, 0x39, i + 1), (3, 0x35, x * mx // w), (3, 0x36, y * my // h), (3, 0x3A, 50), (1, 0x14A, 1)))
+            f.write(quadro((3, 0x2F, 0), (3, 0x39, i + 1), (3, 0x35, x * mx // w), (3, 0x36, y * my // h), (3, 0x3A, 50)))
         with open(f"dedos/{i}u", "wb") as f:
-            f.write(quadro((3, 0x2F, 0), (3, 0x39, -1), (1, 0x14A, 0)))
+            f.write(quadro((3, 0x2F, 0), (3, 0x39, -1)))
         linhas.append(f"cat {i}d > {aparelho[1]}; sleep {baixo}; cat {i}u > {aparelho[1]}; sleep {alto}")
     with open("dedos/vai.sh", "w", newline="\n") as f:
         f.write("\n".join(linhas))
