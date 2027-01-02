@@ -1,7 +1,7 @@
 """Passa o APK do InfosolutPeerToPeer pelos passos do técnico num celular Android virtual (ver infosolut-android-teste.yml).
 
-Uso: teste-android.py <apk> <pasta de saída> [sessao]. Com "sessao", a própria máquina vira o computador acessado
-(precisa do pacote Linux instalado), com senha sorteada na hora. Cada passo guarda foto, textos da tela e registro de erros.
+Uso: teste-android.py <apk> <pasta de saída> [sessao|celular]. Com "sessao", a própria máquina vira o computador acessado
+(precisa do pacote Linux instalado), com senha sorteada na hora; "celular" faz só a parte em que ela acessa o celular. Cada passo guarda foto, textos da tela e registro de erros.
 """
 import json, os, re, secrets, struct, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -26,6 +26,7 @@ def limpa(t):
     for s in segredos:
         t = t.replace(s, "***")
     t = re.sub(NUMERO, "***", t)
+    t = re.sub(r"\d{1,3}(\.\d{1,3}){3}(:\d+)?|[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){3,}", "IP", t)
     return re.sub(r"(Senha de uso único\n)\S+", r"\1***", t)
 
 
@@ -547,6 +548,19 @@ def voltar_na_pergunta():
     return PACOTE in frente, " / ".join(x[0] for x in tela())[:200]
 
 
+def pc_diz(saida_do_programa):
+    """O que o computador mostrou e registrou. A imagem da tela dele tem o número do celular: fica só o texto lido dela, sem algarismos."""
+    img = "/tmp/pc.png"
+    lido = subprocess.run(f"import -display :99 -window root {img} && convert {img} -resize 200% {img} && tesseract {img} - 2>/dev/null | tr '0-9' '#' | grep -v '^ *$'",
+                          shell=True, capture_output=True, text=True).stdout
+    janelas = subprocess.run("DISPLAY=:99 xwininfo -root -tree | grep -i peertopeer; pgrep -af '[i]nfosolutpeertopeer'", shell=True, capture_output=True, text=True).stdout
+    registro = subprocess.run("sudo find /root/.local/share/logs -name '*.log' -mmin -2 | while read f; do echo \"-- $f\"; sudo tail -n 60 \"$f\"; done", shell=True, capture_output=True, text=True).stdout
+    with open(saida_do_programa, encoding="utf-8", errors="replace") as f:
+        programa = f.read()[-6000:]
+    with open(f"{saida}/{n:02d}-computador.txt", "w", encoding="utf-8") as f:
+        f.write(limpa(f"== TELA\n{lido}\n== JANELAS\n{janelas}\n== PROGRAMA\n{programa}\n== REGISTRO\n{registro}"))
+
+
 def celular_compartilha():
     sh(f"am force-stop {PACOTE}")
     ligou = iniciar()
@@ -562,11 +576,12 @@ def pc_entra_no_celular(com_senha=False, botao=None):
         return v
     SENHA = r"Senha de uso único\n(\S+)$"
     numero, senha = dado(r"ID\n(\d[\d ]{6,})$"), dado(SENHA)
-    subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--connect", numero, *(["--password", senha] if com_senha else [])],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open("/tmp/pc.log", "w") as f:
+        subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--connect", numero, *(["--password", senha] if com_senha else [])], stdout=f, stderr=f)
     no = acha(r"^Desconectar$" if com_senha else botao, 60)
     perguntou = not com_senha and bool(no)
     foto(f"{n:02d}-pedido")
+    pc_diz("/tmp/pc.log")
     if perguntou:
         sh(f"input tap {no[1]} {no[2]}")
     entrou = bool(acha(r"^Desconectar$", 15))
@@ -607,6 +622,8 @@ SESSAO = [
     ("Outro número com a sessão viva", outro_numero_com_sessao_viva), ("Volta ao primeiro", liga), ("Senha trocada, link novo", senha_trocada),
     ("Link com a senha antiga", senha_antiga), ("Link certo depois da senha errada", liga), ("Computador caiu e voltou com outra senha", computador_caiu),
     ("Encerrado pelo Android e reaberto", encerrado_pelo_android), ("Link depois de encerrado", liga), ("Voltar com a pergunta aberta", voltar_na_pergunta), ("Link antes de sair", liga), ("Sair da sessão", sair_da_sessao),
+]
+CELULAR = [
     ("Celular compartilha a tela", celular_compartilha), ("Celular recusa", celular_recusa), ("Celular aceita", celular_aceita),
     ("Celular pela senha de uso único", celular_pela_senha),
 ]
@@ -621,7 +638,7 @@ def principal():
     espera_ligar()
     dados = {k: sh("getprop " + k) for k in ("ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abilist", "persist.sys.locale")}
     print(dados, flush=True)
-    for titulo, f in SESSAO if "sessao" in sys.argv[3:] else BASICO:
+    for titulo, f in {"sessao": SESSAO + CELULAR, "celular": SESSAO[:2] + CELULAR}.get((sys.argv[3:] or [""])[0], BASICO):
         passo(titulo, f)
     # Sem isto os programas do computador de teste seguram o roteiro até o limite de tempo.
     subprocess.run("sudo pkill -9 -f '[i]nfosolutpeertopeer.*--'; pkill -9 Xvfb", shell=True)
