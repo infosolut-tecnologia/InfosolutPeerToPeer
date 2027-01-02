@@ -6734,6 +6734,10 @@ pub fn claim_pending_switch_sides_uuid(id: &str, uuid: &uuid::Uuid) -> bool {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+static ABRINDO_JANELA: hbb_common::tokio::sync::Mutex<()> =
+    hbb_common::tokio::sync::Mutex::const_new(());
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 // IPC bootstrap summary:
 // - Start CM when missing, then bridge bidirectional messages between this task and CM IPC.
 async fn start_ipc(
@@ -6744,12 +6748,18 @@ async fn start_ipc(
     use hbb_common::anyhow::anyhow;
 
     loop {
+        // Infosolut: a tarefa de um acesso já encerrado na tela de entrada seguia esperando e, no login, abria e
+        // fechava a janela junto com a do acesso vivo, que caía.
+        if rx_to_cm.is_closed() {
+            bail!("expected");
+        }
         if !crate::platform::is_prelogin() {
             break;
         }
         sleep(1.).await;
     }
     let mut stream = None;
+    let mut abrindo = None;
     if let Ok(s) = crate::ipc::connect(1000, "_cm").await {
         stream = Some(s);
     }
@@ -6762,6 +6772,8 @@ async fn start_ipc(
             "cm waited {} ms for the first image",
             espera.elapsed().as_millis()
         );
+        // Infosolut: uma abertura por vez; quem espera usa a janela que o outro abriu, em vez de subir uma segunda.
+        abrindo = Some(ABRINDO_JANELA.lock().await);
         // Outra conexão pode ter aberto a janela durante a espera.
         stream = crate::ipc::connect(1000, "_cm").await.ok();
     }
@@ -6771,6 +6783,9 @@ async fn start_ipc(
         if crate::platform::is_root() {
             let mut res = Ok(None);
             for _ in 0..10 {
+                if rx_to_cm.is_closed() {
+                    bail!("expected");
+                }
                 #[cfg(not(any(target_os = "linux")))]
                 {
                     log::debug!("Start cm");
@@ -6809,6 +6824,7 @@ async fn start_ipc(
             }
         }
     }
+    drop(abrindo);
     if stream.is_none() {
         bail!("Failed to connect to connection manager");
     }
