@@ -639,6 +639,18 @@ class ChatModel with ChangeNotifier {
     }
   }
 
+  /// Infosolut: o microfone era pedido na tela de compartilhar, que o celular não tem mais.
+  Future<void> requestVoiceCall() async {
+    if (isAndroid &&
+        !await AndroidPermissionManager.check(kRecordAudio) &&
+        !await AndroidPermissionManager.request(kRecordAudio)) {
+      showToast('Para falar, permita o microfone nas configurações do Android.');
+      return;
+    }
+    final id = parent.target?.sessionId;
+    if (id != null) bind.sessionRequestVoiceCall(sessionId: id);
+  }
+
   void closeVoiceCall() {
     bind.sessionCloseVoiceCall(sessionId: sessionId);
   }

@@ -29,6 +29,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
 import '../consts.dart';
+import 'common/widgets/dialog.dart' show fechaPergunta;
 import 'common/widgets/overlay.dart';
 import 'mobile/pages/file_manager_page.dart';
 import 'mobile/pages/remote_page.dart';
@@ -1561,9 +1562,8 @@ class AndroidPermissionManager {
   }
 
   static complete(String type, bool res) {
-    if (type != _current) {
-      res = false;
-    }
+    // Infosolut: resposta atrasada de um pedido anterior não responde o atual.
+    if (type != _current) return;
     _timer?.cancel();
     _completer?.complete(res);
     _current = "";
@@ -2522,6 +2522,7 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
           gFFI.connType == ConnType.defaultConn &&
           gFFI.ffiModel.ligado) {
         // O mesmo computador, já aberto: fica nele. Se cair, religa com a senha deste link.
+        fechaPergunta(gFFI);
         final senha = queryParameters["password"];
         if (senha != null) {
           gFFI.senhaVeioNoLink = true;

@@ -32,6 +32,10 @@ void clientClose(SessionID sessionId, FFI ffi) async {
   }
 }
 
+/// Infosolut: a pessoa voltou ao acesso pelo link; a pergunta de clientClose perde o sentido. A marca é a que msgBox monta.
+void fechaPergunta(FFI ffi) => ffi.dialogManager.dismissByTag(
+    '${ffi.sessionId}-info-Close-Are you sure to close the connection?-');
+
 abstract class ValidationRule {
   String get name;
   bool validate(String value);

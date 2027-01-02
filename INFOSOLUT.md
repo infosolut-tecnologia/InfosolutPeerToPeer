@@ -97,7 +97,7 @@ O executável fica dentro do MSI: assinar só o MSI deixa o `.exe` e as DLL inst
 
 ## Android
 
-O mesmo programa no celular: o técnico abre o acesso pela Central, e quem está com o celular pode compartilhar a tela.
+O mesmo programa no celular, só para o técnico acessar computadores pela Central.
 
 - Pacote `br.com.infosolut.peertopeer` e chave de assinatura são **definitivos**: trocar qualquer um obriga a
   desinstalar. O `namespace` e as pastas Kotlin continuam `com.carriez.flutter_hbb`, para a base nova entrar sem conflito.
@@ -108,18 +108,18 @@ O mesmo programa no celular: o técnico abre o acesso pela Central, e quem está
 - Do Android 15 em diante o sistema corta a rede de quem sai do aplicativo. Ao voltar, religa na hora, sem aviso de erro,
   até 3 vezes; depois segue o aviso comum. Encerrado ou recusado não religa. Se a senha mudou, manda abrir de novo pela
   Central. A tela inicial abre a Central e diz por que o último acesso acabou; o número fica recolhido.
-- Compartilhar a tela vem desligado, só liga no toque e pode ser parado na tela, na janela flutuante ou encerrando o
-  aplicativo. Entra quem digita a senha de uso único que está na tela ou quem a pessoa aceita, como no TI Flux. A senha
-  muda a cada acesso que entra, depois de 10 erros seguidos e ao tocar em atualizar; não há senha permanente. Quem caiu há
-  menos de 30 segundos e tinha entrado com a senha volta sem perguntar. Iniciar junto com o celular e trocar essas regras
-  ficam escondidos com o resto das Configurações.
-- Tocar na tela do celular à distância exige ligar o serviço do aplicativo em Acessibilidade; em aplicativo instalado
-  fora da loja, o Android 13 ou mais novo pede antes “Permitir configurações restritas”.
+- O celular **só acessa**: desde a 1.5.521 ninguém entra nele. `conn-type = outgoing` em `src/infosolut.rs` (o modo só de
+  saída do RustDesk, ligado só no Android) tira a tela de compartilhar e impede o registro no servidor e a espera por
+  conexão. O `AndroidManifest.xml` não declara os serviços de captura, acessibilidade e janela flutuante nem o início com o
+  aparelho. O código deles continua na base, para a atualização do RustDesk entrar sem conflito.
+- Permissões que ficaram: internet, estado da rede, microfone (chamada de voz dentro do acesso, pedida ao tocar nela) e
+  câmera (da biblioteca que lê QR code; a tela dela está escondida). A geração falha se uma das retiradas voltar.
 - Gerar: Actions › InfosolutPeerToPeer Android › Run workflow (o arquivo precisa existir também no ramo padrão). Sai um
   artefato por processador, já assinado, com a soma SHA-256. O número interno (`versionCode`) é o que vem depois do `+`
   no `pubspec.yaml`: tem de subir a cada versão.
-- Testar: Actions › InfosolutPeerToPeer Android teste. Passa o APK já gerado por celulares virtuais (Android 14, 15 e 16)
-  e guarda fotos e registros. O resultado é público: só número inventado.
+- Testar: Actions › InfosolutPeerToPeer Android teste. Passa o APK já gerado por celulares virtuais (Android 14, 15 e 16),
+  confere que ele não pede permissão a mais nem recebe conexão e guarda fotos e registros. O resultado é público: só
+  número inventado. Roda ao mudar o teste: trocar antes `EXECUCAO` pela geração da versão nova.
 
 Segredos do repositório (Settings › Secrets and variables › Actions). Sem eles a geração para no primeiro passo:
 

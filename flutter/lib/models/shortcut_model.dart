@@ -485,7 +485,7 @@ void registerSessionShortcutActions(
         bind.sessionCloseVoiceCall(sessionId: sessionId);
       } else if (bind.mainGetBuildinOption(key: kOptionHideToolbarVoiceCall) !=
           'Y') {
-        bind.sessionRequestVoiceCall(sessionId: sessionId);
+        ffi.chatModel.requestVoiceCall();
       }
     });
   }
