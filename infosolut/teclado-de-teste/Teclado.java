@@ -27,12 +27,16 @@ import android.widget.TextView;
  *   f       fecha a palavra em montagem        r   volta a montar a palavra onde está o cursor
  *   b:2     apaga com deleteSurroundingText    k:2 apaga com a tecla
  *   e       Enter                              u:x troca a palavra em montagem por x (correção automática)
+ *   z:abc   a cada letra apaga a palavra já enviada e envia ela inteira de novo
+ *   m:abc   a cada letra volta a montar a palavra já enviada, no lugar onde o teclado acha que o cursor está
+ *   q       segundo espaço vira ". " apagando o primeiro        Q   o mesmo, remontando o primeiro
  *   p:60    pausa entre as chamadas, em ms     w:500 espera
  */
 public class Teclado extends InputMethodService {
     private String montando = "";
     private int noMeio; // onde o cursor está dentro da palavra em montagem
     private volatile int cursor; // o que o aplicativo avisou por último
+    private int achaQueEsta = -1; // depois de deslizar, o teclado teimoso não ouve o aviso do aplicativo
     private int pausa = 60;
 
     @Override
@@ -67,6 +71,7 @@ public class Teclado extends InputMethodService {
     public void onStartInput(EditorInfo e, boolean reinicio) {
         super.onStartInput(e, reinicio);
         cursor = e.initialSelEnd;
+        achaQueEsta = -1;
         montando = "";
         noMeio = 0;
     }
@@ -162,8 +167,42 @@ public class Teclado extends InputMethodService {
                         ic.setSelection(onde, onde);
                         dorme(pausa);
                     }
+                    achaQueEsta = onde;
                     break;
                 }
+                case 'z':
+                case 'm': {
+                    String inteira = "";
+                    int onde = achaQueEsta >= 0 ? achaQueEsta : cursor;
+                    for (char c : valor.toCharArray()) {
+                        ic.beginBatchEdit();
+                        if (!Character.isLetter(c)) {
+                            inteira = "";
+                            ic.commitText(String.valueOf(c), 1);
+                        } else {
+                            if (!inteira.isEmpty() && p.charAt(0) == 'z') ic.deleteSurroundingText(inteira.length(), 0);
+                            if (!inteira.isEmpty() && p.charAt(0) == 'm') ic.setComposingRegion(onde - inteira.length(), onde);
+                            inteira += c;
+                            ic.commitText(inteira, 1);
+                        }
+                        ic.endBatchEdit();
+                        onde++;
+                        dorme(pausa);
+                    }
+                    if (achaQueEsta >= 0) achaQueEsta = onde;
+                    break;
+                }
+                case 'q':
+                    ic.beginBatchEdit();
+                    ic.deleteSurroundingText(1, 0);
+                    ic.commitText(". ", 1);
+                    ic.endBatchEdit();
+                    break;
+                case 'Q':
+                    ic.setComposingRegion(cursor - 1, cursor);
+                    ic.setComposingText(". ", 1);
+                    ic.finishComposingText();
+                    break;
                 case 'd': {
                     int n = Integer.parseInt(valor);
                     for (int i = 0; i < Math.abs(n); i++) {

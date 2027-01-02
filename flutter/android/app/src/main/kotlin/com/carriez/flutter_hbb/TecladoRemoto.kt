@@ -42,6 +42,9 @@ class TecladoRemoto(
     /** A palavra que o teclado ainda monta, dentro de [tudo]. */
     private var monta: IntRange? = null
     private var lote = 0
+
+    /** Onde o teclado acha que o cursor está, se ele andou e ainda não ouviu que aqui o cursor não sai do fim. */
+    private var achaQueEsta = 0
     private var atual: Ligacao? = null
 
     init {
@@ -76,6 +79,7 @@ class TecladoRemoto(
             EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         monta = null
         lote = 0
+        achaQueEsta = tudo.length
         out.initialSelStart = tudo.length
         out.initialSelEnd = tudo.length
         return Ligacao().also { atual = it }
@@ -96,6 +100,7 @@ class TecladoRemoto(
         val antes = tudo.substring(de)
         tudo.replace(de, ate, novo)
         monta = montando
+        achaQueEsta += novo.length - (ate - de)
         val depois = tudo.substring(de)
         if (antes != depois) manda(antes, depois)
         avisa()
@@ -186,14 +191,17 @@ class TecladoRemoto(
         }
 
         override fun setComposingRegion(start: Int, end: Int): Boolean {
-            val de = minOf(start, end).coerceIn(0, tudo.length)
-            val ate = maxOf(start, end).coerceIn(0, tudo.length)
+            val fim = maxOf(start, end)
+            val desvio = if (fim != tudo.length && fim == achaQueEsta) tudo.length - fim else 0
+            val de = (minOf(start, end) + desvio).coerceIn(0, tudo.length)
+            val ate = (fim + desvio).coerceIn(0, tudo.length)
             monta = if (de == ate) null else de until ate
             avisa()
             return true
         }
 
         override fun setSelection(start: Int, end: Int): Boolean {
+            achaQueEsta = end
             avisa()
             return true
         }

@@ -1146,6 +1146,38 @@ def teclado_fisico():
     return todos, "esperado 'ab ed'; " + "; ".join(notas)
 
 
+def arrasta(palavra):
+    """Digita passando o dedo de letra em letra, sem levantar."""
+    p = [tecla(re.escape(c)) for c in palavra]
+    meio = [(a[0] + (b[0] - a[0]) * i // 5, a[1] + (b[1] - a[1]) * i // 5) for a, b in zip(p, p[1:]) for i in range(1, 6)]
+    sh(f"input motionevent DOWN {p[0][0]} {p[0][1]}; " + "".join(f"input motionevent MOVE {x} {y}; " for x, y in meio) + f"input motionevent UP {p[-1][0]} {p[-1][1]}", t=90)
+    time.sleep(1.5)
+
+
+def compara():
+    """Não há certo fixo: o que o Gboard faz sozinho, para comparar uma versão do aplicativo com a outra."""
+    def caso(nome, f):
+        abre_teclado()
+        try:
+            f()
+        except AssertionError as e:
+            return notas.append(f"{nome}: {str(e)[:60]}")
+        _, veio = espera_chegar("")
+        notas.append(f"{nome}: {veio!r}")
+        print(f"  COMPARA {notas[-1]}", flush=True)
+    notas = []
+    for _ in range(3):
+        caso("arrasta ola e mundo", lambda: (arrasta("ola"), arrasta("mundo")))
+    caso("arrasta casa e digita bom", lambda: (arrasta("casa"), digita("bom")))
+    caso("digita oi, espaço e arrasta mundo", lambda: (digita("oi "), arrasta("mundo")))
+    caso("correção de nao e voce", lambda: digita("nao voce "))
+    caso("correção de tecla errada", lambda: digita("computadpr bom "))
+    caso("dois espaços", lambda: digita("oi  bom"))
+    caso("sugestão e ponto", lambda: (digita("computado"), le_teclas(), toca_tecla("computador"), time.sleep(1), digita(". a")))
+    le_teclas()
+    return bool(tecla(ESPACO)), "; ".join(notas)
+
+
 # O que o teclado de teste faz e o que tem de chegar. Deslizar na barra de espaço não muda o que se digita depois.
 DESLIZES = {
     "só digita": ("t:oi bom dia", "oi bom dia"),
@@ -1164,12 +1196,22 @@ DESLIZES = {
     "apaga com a tecla depois das setas": ("t:oi bom |d:-4|w:400|k:2|t:a x", "oi boa x"),
     "Enter depois do cursor andar": ("t:oi|f|s:-1|e|t:bom", "oi\nbom"),
     "troca a palavra inteira": ("t:voce|u:você |t:sim", "você sim"),
+    "letra a letra depois de deslizar": ("c:teste teste. |s:-3|w:400|c:teste.|s:-2|w:400|c:yt a", "teste teste. teste.yt a"),
+    "palavra inteira a cada letra": ("z:teste teste. |s:-3|w:400|z:teste yt", "teste teste. teste yt"),
+    "palavra inteira a cada letra, sem pausa": ("p:0|z:teste teste. |s:-3|z:teste yt", "teste teste. teste yt"),
+    "remonta o que já foi enviado": ("c:oi |w:300|m:bom dia", "oi bom dia"),
+    "remonta onde acha que o cursor está": ("c:oi bom |w:300|s:-3|w:400|m:teste yt", "oi bom teste yt"),
+    "remonta onde acha que está, sem pausa": ("c:oi bom |w:300|p:0|s:-3|m:teste yt", "oi bom teste yt"),
+    "dois espaços viram ponto": ("t:oi |q|t:bom", "oi. bom"),
+    "dois espaços viram ponto, remontando": ("t:oi |w:300|Q|t:bom", "oi. bom"),
+    "dois espaços viram ponto depois de deslizar": ("t:oi bom|f|s:-3|w:400|t: |q|t:dia", "oi bom. dia"),
 }
 TECLADO_DE_TESTE = "br.com.infosolut.tecladodeteste/.Teclado"
 
 
 def deslizes():
     """Teclados que o Android virtual não tem, como o da Samsung: as chamadas que eles podem fazer ao deslizar no espaço."""
+    notas, certos = [], 0
     instalou = "Success" in adb("install", "-r", "teclado-de-teste.apk", t=240)
     # Logo depois de instalar, o Android pode ainda não conhecer o teclado.
     for _ in range(20):
@@ -1179,7 +1221,6 @@ def deslizes():
             break
     else:
         return False, "o Android não aceitou o teclado de teste"
-    notas, certos = [], 0
     for nome, (passos, certo) in DESLIZES.items():
         aberto = abre_teclado()
         adb("logcat", "-c", "-b", "main")
@@ -1194,7 +1235,7 @@ def deslizes():
             notas.append(f"{nome}: {veio!r}")
     sh("ime reset")
     time.sleep(2)
-    return instalou and certos == len(DESLIZES), f"{certos} de {len(DESLIZES)} certos; errados: " + "; ".join(notas)
+    return instalou and certos == len(DESLIZES), f"{certos} de {len(DESLIZES)} certos; " + "; ".join(notas)
 
 
 QUEDAS = [
@@ -1205,10 +1246,10 @@ TECLADO = [
     ("Prepara o teclado", prepara_teclado), ("Letras e espaço", confere("ola mundo")), ("Acentos", acentos), ("Sugestão tocada", vezes(4, sugestao)),
     ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", vezes(6, apaga_e_segue)),
     ("Cursor pela barra de espaço", cursor_na_barra), ("Emoji", emoji), ("Espaço e Enter", confere("a b\nc")), ("Números e símbolos", simbolos),
-    ("Digitação rápida", rapida), ("Outro teclado, deslizando no espaço", deslizes), ("Teclado físico em outro programa", fisico_em_outro_programa), ("Teclado físico", vezes(4, teclado_fisico)),
+    ("Digitação rápida", rapida), ("O que o Gboard faz sozinho", compara), ("Outro teclado, deslizando no espaço", deslizes), ("Teclado físico em outro programa", fisico_em_outro_programa), ("Teclado físico", vezes(4, teclado_fisico)),
 ]
 REPETE = [("Apagar depois do acento", vezes(30, acento_apagado)), ("Apaga e segue", vezes(30, apaga_e_segue))]
-DESLIZA = [("Outro teclado, deslizando no espaço", deslizes)]
+DESLIZA = [("O que o Gboard faz sozinho", compara), ("Outro teclado, deslizando no espaço", deslizes)]
 BASICO = [
     ("Instala", instala), ("Abre", abre), ("Só pede o que precisa para acessar", so_acessa),
     ("Não mostra a tela de compartilhar", sem_compartilhar), ("Não recebe conexão", nao_recebe), ("Voltar ao início", volta_ao_inicio),
