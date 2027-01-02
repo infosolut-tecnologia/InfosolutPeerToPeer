@@ -507,7 +507,7 @@ def pc_acessa_o_celular():
     ligou = iniciar()
     if not ligou[0] or not acha(r"^Parar serviço$", 20):
         return False, "não ligou: " + ligou[1]
-    meu = next(re.sub(" ", "", x[0]) for x in tela() if re.fullmatch(r"\d[\d ]{6,}", x[0]))
+    meu = re.search(r"^ID\n(\d[\d ]{6,})$", "\n".join(x[0] for x in tela()), re.M)[1].replace(" ", "")
     segredos.append(meu)
     print("::add-mask::" + meu, flush=True)
     subprocess.Popen(["sudo", "env", "DISPLAY=:99", "HOME=/root", LINUX, "--connect", meu], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
