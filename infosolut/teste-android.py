@@ -646,7 +646,7 @@ def queda(*fora, teclado=False):
             fechou = not teclado_na_tela()
             sh("input tap 315 2337")
             time.sleep(4)
-            campo = sh("dumpsys input_method | grep -m1 -o 'inputType=0x[0-9a-f]*'")
+            campo = sh("dumpsys input_method | grep -o 'inputType=0x[0-9a-f]*' | sort -u").split()
             foto(f"{n:02d}-teclado-de-novo")
             sh("input keyevent 4")
             time.sleep(3)
@@ -654,7 +654,7 @@ def queda(*fora, teclado=False):
             sh("input keyevent 4")
             perguntou = bool(acha("Tem certeza", 8))
             sh("input keyevent 4")
-            todos = todos and fechou and campo not in ("", "inputType=0x0") and sumiu and perguntou
+            todos = todos and fechou and any(c != "inputType=0x0" for c in campo) and sumiu and perguntou
             notas.append(f"teclado fechou na queda: {fechou}; reaberto com {campo}; o Voltar fecha: {sumiu}; outro Voltar pergunta: {perguntou}")
         return todos, "; ".join(notas)
     return f
@@ -677,6 +677,9 @@ def encerrado_de_proposito():
         foto(f"{n:02d}-encerrado")
         _, visto = caminho(40, chega=False)
         depois = pc_saidas()
+        registro = subprocess.run("sudo sh -c 'ls -t $(find /root/.local/share/logs -name \"*.log\") | head -1 | xargs tail -n 25'; pgrep -fc -- '[i]nfosolutpeertopeer.*--cm'", shell=True, capture_output=True, text=True).stdout
+        if not viu:
+            print(limpa(re.sub(r"\d{6,}", "#", registro)), flush=True)
     finally:
         opcoes("sed -i /auto-disconnect/d")
     return v[0] and bool(viu) and saiu == antes + 1 and depois == saiu and not re.search("Reconectar|Conectando", visto), (
@@ -749,7 +752,7 @@ def voltar_na_pergunta():
 JANELA = """
 import gi, os
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 j = Gtk.Window(); j.set_title("janela-de-teste"); j.set_default_size(1280, 720); j.move(0, 0)
 t = Gtk.TextView(); j.add(t); b = t.get_buffer()
 def grava(*_):
@@ -758,7 +761,10 @@ def olha():
     if os.path.exists("comeca.txt"):
         b.set_text(open("comeca.txt", encoding="utf-8").read()); os.remove("comeca.txt"); b.place_cursor(b.get_end_iter()); t.grab_focus(); grava()
     return True
-b.connect("changed", grava); GLib.timeout_add(100, olha); j.show_all(); t.grab_focus(); grava(); Gtk.main()
+teclas = []
+def tecla(_, e):
+    teclas.append(f"{Gdk.keyval_name(e.keyval)}:{e.hardware_keycode}"); open("teclas-do-pc.txt", "w").write(" ".join(teclas[-25:]))
+t.connect("key-press-event", tecla); b.connect("changed", grava); GLib.timeout_add(100, olha); j.show_all(); t.grab_focus(); grava(); Gtk.main()
 """
 teclas = {}
 
@@ -766,6 +772,25 @@ teclas = {}
 def chegou():
     with open("recebido.txt", encoding="utf-8") as f:
         return f.read()
+
+
+def teclas_do_pc():
+    """O que o X entregou à janela: separa letra que não saiu do celular de letra que o computador de teste perdeu."""
+    with open("teclas-do-pc.txt", encoding="utf-8") as f:
+        return f.read()
+
+
+def vezes(quantas, f):
+    """Repete o passo: letra perdida de vez em quando não aparece numa tentativa só."""
+    def g():
+        notas, certas = [], 0
+        for _ in range(quantas):
+            ok, nota = f()
+            certas += ok
+            if not ok or nota not in notas:
+                notas.append(nota if ok else f"{nota}; o computador recebeu: {teclas_do_pc()}")
+        return certas == quantas, f"{certas} de {quantas}; " + "; ".join(notas)
+    return g
 
 
 def espera_chegar(certo, t=12):
@@ -1028,12 +1053,14 @@ def dedos(t, baixo=0.03, alto=0.04):
 def rapida():
     frase = "o rato roeu a roupa do rei de roma"
     notas, certas = [], 0
-    for _ in range(3):
-        abre_teclado()
+    for i in range(3):
+        abriu = abre_teclado()
+        foto(f"{n:02d}-antes-{i}")
         v = dedos(frase)
+        foto(f"{n:02d}-depois-{i}")
         ok, veio = espera_chegar(frase, 20)
         certas += ok
-        notas.append(f"{v} teclas/s: {veio!r}")
+        notas.append(f"{v} teclas/s: {veio!r}; teclado antes: {abriu}, depois: {teclado_na_tela()}")
     return certas == 3, "; ".join(notas)
 
 
@@ -1071,8 +1098,8 @@ QUEDAS = [
     ("Encerrado de propósito não volta", encerrado_de_proposito),
 ]
 TECLADO = [
-    ("Prepara o teclado", prepara_teclado), ("Letras e espaço", confere("ola mundo")), ("Acentos", acentos), ("Sugestão tocada", sugestao),
-    ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", apaga_e_segue),
+    ("Prepara o teclado", prepara_teclado), ("Letras e espaço", confere("ola mundo")), ("Acentos", acentos), ("Sugestão tocada", vezes(4, sugestao)),
+    ("Apaga logo ao abrir", apaga_ao_abrir), ("Segura apagar", segura_apagar), ("Apaga e segue", vezes(6, apaga_e_segue)),
     ("Cursor pela barra de espaço", cursor_na_barra), ("Emoji", emoji), ("Espaço e Enter", confere("a b\nc")), ("Números e símbolos", simbolos),
     ("Digitação rápida", rapida), ("Teclado físico", teclado_fisico),
 ]
