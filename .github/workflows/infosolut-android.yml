@@ -21,7 +21,7 @@ env:
   FLUTTER_VERSION: "3.24.5"
   NDK_VERSION: "r28c"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VERSION: "1.5.522" # igual a VERSAO em src/infosolut.rs; regra em INFOSOLUT.md
+  VERSION: "1.5.523" # igual a VERSAO em src/infosolut.rs; regra em INFOSOLUT.md
   PACOTE: br.com.infosolut.peertopeer
   VCPKG_BINARY_SOURCES: "clear"
 
@@ -123,6 +123,11 @@ jobs:
       - name: Get Flutter packages (lockfile enforced)
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
+
+      - name: Testar o teclado
+        if: matrix.nome == 'arm64'
+        working-directory: flutter
+        run: flutter test --no-pub --timeout 60s test/infosolut_teclado_test.dart
 
       - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
         id: setup-ndk

@@ -18,6 +18,7 @@ import '../../common.dart';
 import '../../common/widgets/overlay.dart';
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/remote_input.dart';
+import '../../models/infosolut_teclado.dart';
 import '../../models/input_model.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
@@ -26,7 +27,7 @@ import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 
-final initText = '1' * 1024;
+final initText = isAndroid ? inicioDoTeclado : '1' * 1024;
 
 // Workaround for Android (default input method, Microsoft SwiftKey keyboard) when using physical keyboard.
 // When connecting a physical keyboard, `KeyEvent.physicalKey.usbHidUsage` are wrong is using Microsoft SwiftKey keyboard.
@@ -92,6 +93,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
   String _value = '';
+  // Infosolut: teclado da tela do Android (ver infosolut_teclado.dart).
+  int _guarda = initText.length;
+  String _digitado = '';
+  Future<void> _filaDoTeclado = Future.value();
   Orientation? _currentOrientation;
   final _uniqueKey = UniqueKey();
   Timer? _iosKeyboardWorkaroundTimer;
@@ -122,6 +127,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    if (isAndroid) _textController.addListener(_cursorNoFim);
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
@@ -421,6 +427,54 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
   }
 
+  void _handleAndroidSoftKeyboardInput(String campo) {
+    final d = diferencaDoTeclado(
+        inicio: initText, guarda: _guarda, digitado: _digitado, campo: campo);
+    _guarda = d.guarda;
+    _digitado = d.digitado;
+    for (var i = 0; i < d.apaga; i++) {
+      _enviaNaOrdem(() => inputModel.inputKey('VK_BACK'));
+    }
+    if (d.escreve.length > 1) {
+      _enviaNaOrdem(() =>
+          bind.sessionInputString(sessionId: sessionId, value: d.escreve));
+    } else if (d.escreve.isNotEmpty) {
+      _enviaNaOrdem(() => inputChar(d.escreve));
+    }
+    if (d.repor) _repoeCampo();
+  }
+
+  /// O outro lado atende cada envio numa linha de trabalho: sem esperar o
+  /// anterior, duas teclas seguidas podiam trocar de ordem.
+  void _enviaNaOrdem(Future<void> Function() envio) {
+    _filaDoTeclado = _filaDoTeclado.then((_) => envio()).catchError((_) {});
+  }
+
+  /// Deslizar o dedo na barra de espaço anda com o cursor do campo, que a pessoa
+  /// não vê; no computador ele está no fim, e é no fim que a próxima letra entra.
+  void _cursorNoFim() {
+    final v = _textController.value;
+    final fim = v.text.length;
+    if (v.selection.isValid && v.selection.start != fim) {
+      _textController.selection = TextSelection.collapsed(offset: fim);
+    }
+  }
+
+  void _repoeCampo() {
+    final v = _textController.value;
+    final texto = initText + _digitado;
+    final compondo = v.isComposingRangeValid ? v.composing.textInside(v.text) : '';
+    _guarda = initText.length;
+    _textController.value = TextEditingValue(
+      text: texto,
+      selection: TextSelection.collapsed(offset: texto.length),
+      // A palavra que o teclado ainda monta continua sendo dele.
+      composing: compondo.isNotEmpty && _digitado.endsWith(compondo)
+          ? TextRange(start: texto.length - compondo.length, end: texto.length)
+          : TextRange.empty,
+    );
+  }
+
   // handle mobile virtual keyboard
   void handleSoftKeyboardInput(String newValue) {
     if (!inputModel.keyboardInputAllowed) {
@@ -428,12 +482,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
     if (isIOS) {
       _handleIOSSoftKeyboardInput(newValue);
+    } else if (isAndroid) {
+      _handleAndroidSoftKeyboardInput(newValue);
     } else {
       _handleNonIOSSoftKeyboardInput(newValue);
     }
   }
 
-  void inputChar(String char) {
+  Future<void> inputChar(String char) async {
     if (!inputModel.keyboardInputAllowed) {
       return;
     }
@@ -442,7 +498,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     } else if (char == ' ') {
       char = 'VK_SPACE';
     }
-    inputModel.inputKey(char);
+    await inputModel.inputKey(char);
   }
 
   void openKeyboard() {
@@ -473,6 +529,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // destroy first, so that our _value trick can work
     _value = initText;
     _textController.text = _value;
+    if (isAndroid) {
+      _digitado = '';
+      _repoeCampo();
+    }
     setState(() => _showEdit = false);
     _timer?.cancel();
     _timer = Timer(kMobileDelaySoftKeyboard, () {
@@ -604,6 +664,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ? RawKeyFocusScope(
               focusNode: _physicalFocusNode,
               inputModel: inputModel,
+              ignoraTecla: (e) =>
+                  isAndroid &&
+                  _mobileFocusNode.hasFocus &&
+                  teclaFicaComOCampo(e),
               child: child)
           : child,
     );

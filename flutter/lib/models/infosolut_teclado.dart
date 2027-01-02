@@ -1,0 +1,100 @@
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+// Infosolut: teclado da tela do Android no acesso remoto. O que chega no
+// computador tem de ser igual ao que está no campo escondido. Ideias de
+// rustdesk/rustdesk#17630 (diferença de verdade, por letra inteira) e
+// rustdesk/rustdesk#14495 (o campo trata apagar e Enter do teclado da tela).
+
+/// Texto que fica antes do que a pessoa digita, para o apagar funcionar sempre.
+/// Números colados na palavra deixam o teclado sem o que corrigir ou sugerir, como
+/// no RustDesk. Alternados, mostram onde entrou uma letra fora do lugar.
+final inicioDoTeclado = '12' * 512;
+
+/// O que mandar ao computador quando o campo muda.
+/// [guarda]: quanto do [inicio] ainda estava no campo; [digitado]: o resto dele.
+/// `repor` pede para o campo voltar a ser [inicio] + `digitado`, com o cursor no fim.
+({int apaga, String escreve, int guarda, String digitado, bool repor})
+    diferencaDoTeclado({
+  required String inicio,
+  required int guarda,
+  required String digitado,
+  required String campo,
+}) {
+  final antes = inicio.substring(0, guarda);
+  var g = 0;
+  while (g < guarda && g < campo.length && campo[g] == inicio[g]) {
+    g++;
+  }
+
+  // Colou por cima de tudo (painel de copiar e colar): só entra o texto novo.
+  if (g == 0 && campo.isNotEmpty && guarda > 0) {
+    return (
+      apaga: 0,
+      escreve: campo,
+      guarda: inicio.length,
+      digitado: campo,
+      repor: true
+    );
+  }
+
+  if (g < campo.length && g < guarda) {
+    // O cursor estava no meio do início, e no computador ele está no fim.
+    final cresceu = campo.length - guarda - digitado.length;
+    if (cresceu > 0 && campo.endsWith(antes.substring(g) + digitado)) {
+      final novo = campo.substring(g, g + cresceu);
+      return (
+        apaga: 0,
+        escreve: novo,
+        guarda: inicio.length,
+        digitado: digitado + novo,
+        repor: true
+      );
+    }
+    if (cresceu < 0 && (antes + digitado).endsWith(campo.substring(g))) {
+      return (
+        apaga: 1,
+        escreve: '',
+        guarda: inicio.length,
+        digitado: digitado.characters.skipLast(1).string,
+        repor: true
+      );
+    }
+  }
+
+  final novo = campo.substring(g);
+  final a = digitado.characters.toList();
+  final b = novo.characters.toList();
+  var igual = 0;
+  while (igual < a.length && igual < b.length && a[igual] == b[igual]) {
+    igual++;
+  }
+  return (
+    // Sem nada digitado, o que sumiu foi do início: um apagar no computador.
+    apaga: g < guarda ? max(1, a.length - igual) : a.length - igual,
+    escreve: b.skip(igual).join(),
+    guarda: g,
+    digitado: novo,
+    repor: g < inicio.length ~/ 2 || (g < guarda && novo.isNotEmpty),
+  );
+}
+
+/// Tecla do teclado da tela que mexe no texto: vem sem código físico
+/// (flutter/flutter#157771) e quem trata é o campo. Setas, Esc e atalhos não.
+bool teclaFicaComOCampo(KeyEvent e) {
+  final h = HardwareKeyboard.instance;
+  if ((e.physicalKey.usbHidUsage >> 20) == 0 ||
+      h.isControlPressed ||
+      h.isAltPressed ||
+      h.isMetaPressed) {
+    return false;
+  }
+  final k = e.logicalKey;
+  return k == LogicalKeyboardKey.backspace ||
+      k == LogicalKeyboardKey.enter ||
+      k == LogicalKeyboardKey.numpadEnter ||
+      (k.keyId & LogicalKeyboardKey.planeMask) ==
+          LogicalKeyboardKey.unicodePlane;
+}

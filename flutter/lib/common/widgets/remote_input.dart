@@ -17,11 +17,14 @@ class RawKeyFocusScope extends StatelessWidget {
   final FocusNode? focusNode;
   final ValueChanged<bool>? onFocusChange;
   final InputModel inputModel;
+  // Infosolut: tecla que fica com o campo de texto em foco (teclado da tela do Android).
+  final bool Function(KeyEvent event)? ignoraTecla;
   final Widget child;
 
   RawKeyFocusScope({
     this.focusNode,
     this.onFocusChange,
+    this.ignoraTecla,
     required this.inputModel,
     required this.child,
   });
@@ -46,7 +49,9 @@ class RawKeyFocusScope extends StatelessWidget {
             onKeyEvent: useRawKeyEvents
                 ? null
                 : (FocusNode node, KeyEvent event) =>
-                    inputModel.handleKeyEvent(event),
+                    ignoraTecla?.call(event) == true
+                        ? KeyEventResult.ignored
+                        : inputModel.handleKeyEvent(event),
             child: child));
   }
 }
